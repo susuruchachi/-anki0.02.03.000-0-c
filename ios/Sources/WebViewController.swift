@@ -137,7 +137,9 @@ final class WebViewController: UIViewController, WKScriptMessageHandler, WKNavig
         googleSignInBrowser: function(){ post('googleSignIn'); },
         takeLogin: function(){ var t = window.__iosLogin || null; window.__iosLogin = null; return t; },
         gcalAuthorize: function(scopes, interactive, email){ post('gcalAuthorize', JSON.stringify({ scopes: String(scopes || ''), interactive: !!interactive, email: String(email || ''), ios: String(window.__koukaiGcalIosClient || '') })); },
-        signOutGoogle: function(){}
+        signOutGoogle: function(){},
+        setAlarms: function(j){ post('setAlarms', j); },
+        requestNotifPermission: function(){ post('requestNotifPermission'); }
       };
       window.SusuruLauncher = { openApp: function(a){ post('openApp', a || ''); } };
     })();
@@ -180,6 +182,8 @@ final class WebViewController: UIViewController, WKScriptMessageHandler, WKNavig
                         WidgetCenter.shared.reloadTimelines(ofKind: "Kashikari")
                     }
                 case "saveFile": saveFile(json: data)
+                case "setAlarms": if app == .koukai { await KoukaiAlarms.shared.apply(json: data) } // ★【0.04.76】タスク・予定のアラーム
+                case "requestNotifPermission": if app == .koukai { await KoukaiAlarms.shared.requestAuth() }
                 case "googleSignIn": startGoogleLogin()
                 case "gcalAuthorize": gcalAuthorize(json: data)
                 default: break
