@@ -6,6 +6,8 @@
 //    を入れる（ページは変えずにそのまま動く）。ページからは webkit.messageHandlers.koukai・kashikari に届く
 
 import AuthenticationServices
+import CryptoKit
+import Security
 import UIKit
 import WebKit
 import WidgetKit
@@ -134,7 +136,7 @@ final class WebViewController: UIViewController, WKScriptMessageHandler, WKNavig
         googleSignIn: function(){ post('googleSignIn'); },
         googleSignInBrowser: function(){ post('googleSignIn'); },
         takeLogin: function(){ var t = window.__iosLogin || null; window.__iosLogin = null; return t; },
-        gcalAuthorize: function(scopes, interactive){ post('gcalAuthorize', JSON.stringify({ scopes: String(scopes || ''), interactive: !!interactive })); },
+        gcalAuthorize: function(scopes, interactive, email){ post('gcalAuthorize', JSON.stringify({ scopes: String(scopes || ''), interactive: !!interactive, email: String(email || ''), ios: String(window.__koukaiGcalIosClient || '') })); },
         signOutGoogle: function(){}
       };
       window.SusuruLauncher = { openApp: function(a){ post('openApp', a || ''); } };
@@ -233,26 +235,39 @@ final class WebViewController: UIViewController, WKScriptMessageHandler, WKNavig
         }
     }
 
-    // ---------------- 📆 Googleカレンダーの許可（★【0.04.61】航海日誌） ----------------
-    // 航海日誌の gcal.js は、アプリの中では KoukaiApp.gcalAuthorize(scopes, interactive) で Google のアクセストークン（1時間）をもらう
+    // ---------------- 📆 Googleカレンダーの許可（★【0.04.61】航海日誌。★【0.04.75】開くたびにログインしなくてよいように） ----------------
+    // 航海日誌の gcal.js は、アプリの中では KoukaiApp.gcalAuthorize(scopes, interactive, email) で Google のアクセストークン（1時間）をもらう
     // （Android はアプリが Google に頼む）。iOS では WKWebView の中で Google が許可の画面を出さないので、iOS のログインの画面
-    // （ASWebAuthenticationSession。Safari の Google のログインを使える）で許可をもらう：
-    //  ・Google の許可の画面 → 航海日誌のページ（Web client の「承認済みのリダイレクト URI」に入っている、ブラウザと同じ戻り先）の
-    //    #access_token=…&state=ios-… に戻る → ページ（index.html のいちばん上）がすぐ susuruanki://gcal#… に移る → ここで受け取る
-    //  ・もらったトークンは期限までアプリが覚えておく（ページを読み直しても、画面を出さずに渡せる）。期限が切れたら、ページが「つなぎ直す」を出す
-    private static let gcalKey = "koukai_gcal_token"
+    // （ASWebAuthenticationSession。Safari の Google のログインを使える）で許可をもらう。
+    //  ★【0.04.75】ページ（gcal.js）が iOS 用のクライアント ID（Google Cloud の「iOS」の OAuth クライアント。秘密ではない）をくれたとき：
+    //    コード＋PKCE で許可をもらい、リフレッシュトークン（期限なし）をキーチェーンに覚えておく。アクセストークンが切れたら、
+    //    画面を出さずにリフレッシュトークンで取り直す（＝一度つなげば、開くたびにログインしなくてよい）。Google アカウントごとに覚える
+    //  ・iOS 用のクライアント ID が無いとき（前と同じ）：Google の許可の画面 → 航海日誌のページの #access_token=…&state=ios-… →
+    //    ページ（index.html のいちばん上）が susuruanki://gcal#… に移る → ここで受け取る。トークンは1時間（切れたら「つなぎ直す」）
+    private static let gcalKey = "koukai_gcal_token"          // 前の版（1時間のトークン）
+    private static let gcalAccessKey = "koukai_gcal_access"   // アカウント（メールアドレス）ごとのアクセストークン { email: { v, exp, scopes } }
+    private static let gcalLastKey = "koukai_gcal_last"       // いちばん最後につないだアカウント（email が空で頼まれたとき）
+    private static let gcalKeychain = "koukai_gcal_refresh"   // キーチェーン：アカウントごとのリフレッシュトークン { email: { rt, scopes, client } }
+
     private func gcalAuthorize(json: String) {
         guard let cfg = app.gcal,
               let d = json.data(using: .utf8), let o = (try? JSONSerialization.jsonObject(with: d)) as? [String: Any] else { return }
         let scopes = ((o["scopes"] as? String) ?? "").split(separator: " ").map(String.init).filter { !$0.isEmpty }
         let interactive = (o["interactive"] as? Bool) ?? false
+        let email = ((o["email"] as? String) ?? "").lowercased()
+        let iosClient = (o["ios"] as? String) ?? ""
+        if !iosClient.isEmpty, iosClient.hasSuffix(".apps.googleusercontent.com") {
+            gcalPkce(client: iosClient, scopes: scopes, interactive: interactive, email: email)
+            return
+        }
+        // ---- iOS 用のクライアント ID が無いとき（前と同じ：1時間のトークン）----
         // 覚えているトークン（まだ5分以上使える・同じ許可）。「つなぎ直す」を押したとき（interactive）は、取り直す
         if !interactive, let t = UserDefaults.standard.dictionary(forKey: Self.gcalKey), let v = t["v"] as? String, let exp = t["exp"] as? Double,
            exp > Date().timeIntervalSince1970 + 300, Set((t["scopes"] as? [String]) ?? []).isSuperset(of: scopes) {
             deliverGcal(v, nil, false); return
         }
         guard interactive else { deliverGcal(nil, "つなぎ直してください", true); return }
-        guard authSession == nil else { return }
+        guard authSession == nil else { deliverGcal(nil, "ほかのログインの画面が開いています", false); return }
         let state = "ios-" + UUID().uuidString.replacingOccurrences(of: "-", with: "").lowercased()
         var c = URLComponents(string: "https://accounts.google.com/o/oauth2/v2/auth")!
         c.queryItems = [
@@ -262,7 +277,7 @@ final class WebViewController: UIViewController, WKScriptMessageHandler, WKNavig
             URLQueryItem(name: "scope", value: scopes.joined(separator: " ")),
             URLQueryItem(name: "include_granted_scopes", value: "true"),
             URLQueryItem(name: "state", value: state),
-        ]
+        ] + (email.isEmpty ? [] : [URLQueryItem(name: "login_hint", value: email)])
         guard let u = c.url else { return }
         let s = ASWebAuthenticationSession(url: u, callback: .customScheme("susuruanki")) { [weak self] cb, err in
             Task { @MainActor in self?.finishGcal(cb, err, state, scopes) }
@@ -293,11 +308,162 @@ final class WebViewController: UIViewController, WKScriptMessageHandler, WKNavig
         deliverGcal(v, nil, false)
     }
 
-    // ページの window.__koukaiGcalToken(トークン, エラー, 画面が要るか) に渡す
-    private func deliverGcal(_ v: String?, _ e: String?, _ needsUi: Bool) {
+    // ---- ★【0.04.75】コード＋PKCE（iOS 用のクライアント ID）：リフレッシュトークンで、画面を出さずに取り直す ----
+    private func gcalPkce(client: String, scopes: [String], interactive: Bool, email: String) {
+        let who = email.isEmpty ? (UserDefaults.standard.string(forKey: Self.gcalLastKey) ?? "") : email
+        if !interactive || !email.isEmpty {
+            // 覚えているアクセストークン（まだ5分以上使える・同じ許可）
+            if !interactive, !who.isEmpty, let t = (UserDefaults.standard.dictionary(forKey: Self.gcalAccessKey) ?? [:])[who] as? [String: Any],
+               let v = t["v"] as? String, let exp = t["exp"] as? Double, exp > Date().timeIntervalSince1970 + 300,
+               Set((t["scopes"] as? [String]) ?? []).isSuperset(of: scopes) {
+                deliverGcal(v, nil, false, who); return
+            }
+            // リフレッシュトークン（画面なし）
+            if !who.isEmpty, let r = Self.gcalRefreshTokens()[who], let rt = r["rt"] as? String, (r["client"] as? String ?? client) == client,
+               Set((r["scopes"] as? [String]) ?? []).isSuperset(of: scopes) {
+                Task { @MainActor in
+                    let res = await Self.gcalTokenRequest(["client_id": client, "grant_type": "refresh_token", "refresh_token": rt])
+                    if let v = res["access_token"] as? String, !v.isEmpty {
+                        self.gcalKeepAccess(who, v, res["expires_in"], scopes)
+                        self.deliverGcal(v, nil, false, who)
+                    } else if (res["error"] as? String) == "invalid_grant" || (res["error"] as? String) == "unauthorized_client" {
+                        // 許可が取り消された・パスワードを変えたなど：覚えていたのを消して、つなぎ直し
+                        Self.gcalSaveRefresh(who, nil)
+                        if interactive { self.gcalPkceLogin(client: client, scopes: scopes, email: who) }
+                        else { self.deliverGcal(nil, "Google の許可が切れました。つなぎ直してください", true, who) }
+                    } else {
+                        // 電波が無いなど：つなぎ直しは要らない（あとでまた試す）
+                        self.deliverGcal(nil, (res["error_description"] as? String) ?? (res["error"] as? String) ?? "Google につながりませんでした", false, who)
+                    }
+                }
+                return
+            }
+            guard interactive else { deliverGcal(nil, "つなぎ直してください", true, who); return }
+        }
+        gcalPkceLogin(client: client, scopes: scopes, email: email)
+    }
+
+    private func gcalPkceLogin(client: String, scopes: [String], email: String) {
+        guard authSession == nil else { deliverGcal(nil, "ほかのログインの画面が開いています", false); return }
+        // 戻り先：クライアント ID を逆にしたもの（com.googleusercontent.apps.…:/oauth2redirect）。Google が iOS のクライアントに決めている
+        let scheme = "com.googleusercontent.apps." + client.replacingOccurrences(of: ".apps.googleusercontent.com", with: "")
+        let redirect = scheme + ":/oauth2redirect"
+        let verifier = Self.randomURLSafe(48)
+        let challenge = Data(SHA256.hash(data: Data(verifier.utf8))).base64URL
+        let state = Self.randomURLSafe(16)
+        let all = Array(Set(scopes + ["openid", "email"])).sorted()
+        var c = URLComponents(string: "https://accounts.google.com/o/oauth2/v2/auth")!
+        c.queryItems = [
+            URLQueryItem(name: "client_id", value: client),
+            URLQueryItem(name: "redirect_uri", value: redirect),
+            URLQueryItem(name: "response_type", value: "code"),
+            URLQueryItem(name: "scope", value: all.joined(separator: " ")),
+            URLQueryItem(name: "code_challenge", value: challenge),
+            URLQueryItem(name: "code_challenge_method", value: "S256"),
+            URLQueryItem(name: "include_granted_scopes", value: "true"),
+            URLQueryItem(name: "state", value: state),
+        ] + (email.isEmpty ? [URLQueryItem(name: "prompt", value: "select_account")] : [URLQueryItem(name: "login_hint", value: email)])
+        guard let u = c.url else { return }
+        let s = ASWebAuthenticationSession(url: u, callback: .customScheme(scheme)) { [weak self] cb, err in
+            Task { @MainActor in await self?.finishGcalPkce(cb, err, state: state, verifier: verifier, redirect: redirect, client: client, scopes: scopes, email: email) }
+        }
+        s.presentationContextProvider = self
+        s.prefersEphemeralWebBrowserSession = false
+        authSession = s
+        if !s.start() { authSession = nil; deliverGcal(nil, "Google の画面を開けませんでした", false) }
+    }
+
+    private func finishGcalPkce(_ cb: URL?, _ err: Error?, state: String, verifier: String, redirect: String, client: String, scopes: [String], email: String) async {
+        authSession = nil
+        guard let cb else {
+            let canceled = (err as? ASWebAuthenticationSessionError)?.code == .canceledLogin
+            deliverGcal(nil, canceled ? "Google の画面が閉じられました" : (err?.localizedDescription ?? "Google に断られました"), false)
+            return
+        }
+        let q = Dictionary((URLComponents(url: cb, resolvingAgainstBaseURL: false)?.queryItems ?? []).compactMap { i in i.value.map { (i.name, $0) } }, uniquingKeysWith: { a, _ in a })
+        guard q["state"] == state else { deliverGcal(nil, "Google からの返事を確かめられませんでした", false); return }
+        if let e = q["error"] { deliverGcal(nil, e == "access_denied" ? "Googleカレンダーの許可がもらえませんでした" : "Google に断られました（\(e)）", false); return }
+        guard let code = q["code"], !code.isEmpty else { deliverGcal(nil, "Google の返事を受け取れませんでした", false); return }
+        let res = await Self.gcalTokenRequest(["client_id": client, "grant_type": "authorization_code", "code": code, "code_verifier": verifier, "redirect_uri": redirect])
+        guard let v = res["access_token"] as? String, !v.isEmpty else {
+            deliverGcal(nil, "Google のトークンを受け取れませんでした（\((res["error_description"] as? String) ?? (res["error"] as? String) ?? "?")）", false)
+            return
+        }
+        let granted = Set(((res["scope"] as? String) ?? "").split(separator: " ").map(String.init))
+        guard granted.isSuperset(of: scopes) else { deliverGcal(nil, "Googleカレンダーの許可が足りません（すべてにチェックを入れてください）", false); return }
+        // どのアカウントか（id_token のメールアドレス）
+        let who = (Self.jwtEmail(res["id_token"] as? String) ?? email).lowercased()
+        if !who.isEmpty {
+            if let rt = res["refresh_token"] as? String, !rt.isEmpty { Self.gcalSaveRefresh(who, ["rt": rt, "scopes": Array(granted), "client": client]) }
+            gcalKeepAccess(who, v, res["expires_in"], Array(granted))
+            UserDefaults.standard.set(who, forKey: Self.gcalLastKey)
+        }
+        deliverGcal(v, nil, false, who)
+    }
+
+    private func gcalKeepAccess(_ who: String, _ v: String, _ expiresIn: Any?, _ scopes: [String]) {
+        let sec = (expiresIn as? Double) ?? Double((expiresIn as? Int) ?? 3600)
+        var all = UserDefaults.standard.dictionary(forKey: Self.gcalAccessKey) ?? [:]
+        all[who] = ["v": v, "exp": Date().timeIntervalSince1970 + max(60, sec - 120), "scopes": scopes]
+        UserDefaults.standard.set(all, forKey: Self.gcalAccessKey)
+    }
+
+    // Google のトークンの窓口（iOS のクライアントは秘密の鍵なし）。返事の JSON（つながらないときは error だけ）
+    private static func gcalTokenRequest(_ form: [String: String]) async -> [String: Any] {
+        var req = URLRequest(url: URL(string: "https://oauth2.googleapis.com/token")!)
+        req.httpMethod = "POST"
+        req.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
+        var allowed = CharacterSet.alphanumerics; allowed.insert(charactersIn: "-._~")
+        req.httpBody = form.map { "\($0.key)=\($0.value.addingPercentEncoding(withAllowedCharacters: allowed) ?? "")" }.joined(separator: "&").data(using: .utf8)
+        req.timeoutInterval = 20
+        do {
+            let (d, _) = try await URLSession.shared.data(for: req)
+            return ((try? JSONSerialization.jsonObject(with: d)) as? [String: Any]) ?? ["error": "bad_response"]
+        } catch {
+            return ["error": "network", "error_description": "Google につながりませんでした"]
+        }
+    }
+
+    private static func jwtEmail(_ jwt: String?) -> String? {
+        guard let parts = jwt?.split(separator: "."), parts.count >= 2 else { return nil }
+        var b = String(parts[1]).replacingOccurrences(of: "-", with: "+").replacingOccurrences(of: "_", with: "/")
+        while b.count % 4 != 0 { b += "=" }
+        guard let d = Data(base64Encoded: b), let o = (try? JSONSerialization.jsonObject(with: d)) as? [String: Any] else { return nil }
+        return o["email"] as? String
+    }
+
+    private static func randomURLSafe(_ n: Int) -> String {
+        var b = [UInt8](repeating: 0, count: n)
+        _ = SecRandomCopyBytes(kSecRandomDefault, n, &b)
+        return Data(b).base64URL
+    }
+
+    // キーチェーン（この端末の中だけ。アプリを入れ直しても残ることがある）
+    private static func gcalRefreshTokens() -> [String: [String: Any]] {
+        let q: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: gcalKeychain,
+                                kSecAttrAccount as String: "all", kSecReturnData as String: true, kSecMatchLimit as String: kSecMatchLimitOne]
+        var out: CFTypeRef?
+        guard SecItemCopyMatching(q as CFDictionary, &out) == errSecSuccess, let d = out as? Data,
+              let o = (try? JSONSerialization.jsonObject(with: d)) as? [String: [String: Any]] else { return [:] }
+        return o
+    }
+    private static func gcalSaveRefresh(_ who: String, _ v: [String: Any]?) {
+        var all = gcalRefreshTokens()
+        all[who] = v
+        let base: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: gcalKeychain, kSecAttrAccount as String: "all"]
+        SecItemDelete(base as CFDictionary)
+        guard !all.isEmpty, let d = try? JSONSerialization.data(withJSONObject: all) else { return }
+        var add = base
+        add[kSecValueData as String] = d
+        add[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+        SecItemAdd(add as CFDictionary, nil)
+    }
+
+    // ページの window.__koukaiGcalToken(トークン, エラー, 画面が要るか, どのアカウントか) に渡す
+    private func deliverGcal(_ v: String?, _ e: String?, _ needsUi: Bool, _ email: String = "") {
         guard isViewLoaded, let web else { return }
-        let args: [String: Any] = ["v": v ?? NSNull(), "e": e ?? NSNull(), "n": needsUi]
-        Task { _ = try? await web.callAsyncJavaScript("if (typeof window.__koukaiGcalToken === 'function') window.__koukaiGcalToken(v, e, n);", arguments: args, in: nil, contentWorld: .page) }
+        let args: [String: Any] = ["v": v ?? NSNull(), "e": e ?? NSNull(), "n": needsUi, "m": email]
+        Task { _ = try? await web.callAsyncJavaScript("if (typeof window.__koukaiGcalToken === 'function') window.__koukaiGcalToken(v, e, n, m);", arguments: args, in: nil, contentWorld: .page) }
     }
 
     // ページの takeLogin が返すもの（JSON の文字）を置いて、ページに「届いた」と知らせる
@@ -444,4 +610,9 @@ final class WeakHandler: NSObject, WKScriptMessageHandler {
     weak var target: WKScriptMessageHandler?
     init(_ t: WKScriptMessageHandler) { target = t }
     func userContentController(_ ucc: WKUserContentController, didReceive message: WKScriptMessage) { target?.userContentController(ucc, didReceive: message) }
+}
+
+// ★【0.04.75】PKCE の code_challenge・合言葉（base64url。= なし）
+private extension Data {
+    var base64URL: String { base64EncodedString().replacingOccurrences(of: "+", with: "-").replacingOccurrences(of: "/", with: "_").replacingOccurrences(of: "=", with: "") }
 }
