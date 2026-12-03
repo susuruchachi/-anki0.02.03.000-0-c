@@ -265,7 +265,9 @@ struct StarView: View {
             let k = W.str(x, "k").isEmpty ? W.str(x, "n") : W.str(x, "k")
             if seen.insert(k).inserted { out.append(x) }
         }
-        return out.sorted { W.str($0, "d") < W.str($1, "d") }
+        // ★【0.04.77】🎓 重要な試験（x: 1）をいちばん上に。その中・ほかは日付順
+        func ex(_ x: [String: Any]) -> Int { (x["x"] as? NSNumber)?.intValue ?? 0 }
+        return out.sorted { ex($0) != ex($1) ? ex($0) > ex($1) : W.str($0, "d") < W.str($1, "d") }
     }
     static func leftText(_ x: [String: Any], _ today: String) -> String {
         let d = W.str(x, "d"), e2 = W.str(x, "e2")
