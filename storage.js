@@ -603,6 +603,15 @@ function reportCloudSaveError(err) {
     setTimeout(() => backgroundCloudSave(), 800);
     return;
   }
+  // ★【0.04.78】つながっていない：つなぎ直して、少しずつ間をあけて保存し直す（この端末には保存されている）
+  if (isNetErr(err) || (err && err.code === 'aborted')) {
+    _saveNetFails++;
+    setSyncStatus('saving', '📶 つながったらクラウドに保存します');
+    firestoreReconnect();
+    clearTimeout(_saveRetryTimer);
+    _saveRetryTimer = setTimeout(() => backgroundCloudSave(), [5, 15, 30, 60, 120][Math.min(_saveNetFails - 1, 4)] * 1000);
+    return;
+  }
   if (err instanceof CloudTooLargeError) {
     setSyncStatus('error', '⚠️ 容量オーバーで保存できません');
     if (!_tooLargeWarned) {
@@ -615,7 +624,7 @@ function reportCloudSaveError(err) {
     if (err && err.code === 'permission-denied' && !_partsRuleWarned) { _partsRuleWarned = true; alert('⚠️ クラウドに保存できませんでした（権限がありません）。\nデータが1MBを超えたので、分けて保存する場所を使います。管理者の方は、Firebase のコンソールで Firestore のルール（docs/firestore.rules）を公開し直してください。\n（この端末には保存されています）'); }
   }
 }
-let _partsRuleWarned = false;
+let _partsRuleWarned = false, _saveNetFails = 0, _saveRetryTimer = null;
 
 let _cloudSaving = false, _cloudSaveAgain = false;
 function newWriteId() {
@@ -656,6 +665,7 @@ async function backgroundCloudSave() {
     });
     _lastSeenWriteId = writeId;
     if (merged) refreshVisibleViews(true);
+    _saveNetFails = 0;
     setSyncStatus('success', '✅ 保存完了');
   } catch (err) {
     reportCloudSaveError(err);
@@ -1037,6 +1047,22 @@ function finishAccountMerge(beforeLocal) {
   setTimeout(() => alert(`🔀 前のアカウントのデータを統合しました。\nカード: ${beforeLocal.cards}枚 ＋ ${beforeLocal.cloudCards}枚 → ${db.length}枚\nフォルダー: ${categories.length}個`), 0);
 }
 
+// ★【0.04.78】「unavailable」＝ Firestore が「つながっていない（オフライン）」と思いこんでいるとき。
+//  iPad のアプリ（WKWebView）などで、裏に回っている間に Firestore の接続が切れたまま戻らず、読み込み・保存がすぐに unavailable で失敗していた。
+//  そのときは接続をいったん切ってつなぎ直し（disableNetwork → enableNetwork）、少し待ってからやり直す
+const isNetErr = e => !!e && ['unavailable', 'deadline-exceeded', 'timeout'].includes(e.code);
+let _fsKickAt = 0;
+async function firestoreReconnect() {
+  if (Date.now() - _fsKickAt < 3000) return; _fsKickAt = Date.now();
+  try { await withTimeout(firestore.disableNetwork(), 5000); } catch (e) {}
+  try { await withTimeout(firestore.enableNetwork(), 5000); } catch (e) {}
+}
+async function withNetRetry(fn, tries) {
+  for (let i = 0; ; i++) {
+    try { return await fn(); }
+    catch (e) { if (!isNetErr(e) || i >= (tries || 2)) throw e; await firestoreReconnect(); await new Promise(r => setTimeout(r, 1500 * (i + 1))); }
+  }
+}
 let _syncing = false, _syncStartedAt = 0, _syncRetryTimer = null, _syncFails = 0;
 // ★【0.04.61】読み込みに制限時間を付ける（回線が悪いと、クラウドからの読み込みがいつまでも終わらず、同期中のまま止まっていた）
 function withTimeout(promise, ms, label) {
@@ -1057,7 +1083,7 @@ async function syncToCloud(isSilent = false) {
   try {
     resolveAccountSwitch();
     setSyncStatus('saving', '☁️ 読み込み中…');
-    const snap = await withTimeout(userDocRef().get(), 25000, 'クラウドからの読み込み');
+    const snap = await withNetRetry(() => withTimeout(userDocRef().get(), 25000, 'クラウドからの読み込み'));
     // 最初の同期が終わるまではクラウドに書かない（古いデータでクラウドを上書きしないため）
     cloudReady = true;
     const merging = _accountMergePending;
@@ -1083,7 +1109,8 @@ async function syncToCloud(isSilent = false) {
     cloudReady = false;
     _syncFails++;
     scheduleSyncRetry();
-    setSyncStatus('error retry', err && err.code === 'timeout' ? '⚠️ 読み込みに時間がかかっています（押すと再読み込み）' : `⚠️ 同期エラー（押すと再読み込み）: ${err && (err.code || err.message) || ''}`.slice(0, 70));
+    setSyncStatus('error retry', err && err.code === 'timeout' ? '⚠️ 読み込みに時間がかかっています（押すと再読み込み）' : isNetErr(err) ? '📶 つながるのを待っています（自動でやり直します・押すと再読み込み）' : `⚠️ 同期エラー（押すと再読み込み）: ${err && (err.code || err.message) || ''}`.slice(0, 70));
+    if (isNetErr(err)) firestoreReconnect();
     if (!isSilent) alert(`⚠️ 同期エラー: ${err.message}\n(通信状態やFirebaseのルール設定などを確認してください)`);
   }
   finally { _syncing = false; }
@@ -1093,6 +1120,11 @@ async function syncToCloud(isSilent = false) {
 if (typeof window !== 'undefined' && window.addEventListener) {
   const retrySync = () => { if (currentUser && !cloudReady) syncToCloud(true); };
   window.addEventListener('online', retrySync);
-  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') retrySync(); else flushPendingSaves(); });
+  // ★【0.04.78】しばらく裏に回っていたら、戻ったときに Firestore の接続をつなぎ直す（切れたままの接続で unavailable にならないように）
+  let hiddenAt = 0;
+  document.addEventListener('visibilitychange', async () => {
+    if (document.visibilityState === 'visible') { if (hiddenAt && Date.now() - hiddenAt > 30000 && currentUser) await firestoreReconnect(); hiddenAt = 0; retrySync(); }
+    else { hiddenAt = Date.now(); flushPendingSaves(); }
+  });
   window.addEventListener('pagehide', flushPendingSaves);
 }
