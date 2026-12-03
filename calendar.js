@@ -119,8 +119,9 @@ function calLeftText(n) { return n === 0 ? '今日' : n === 1 ? '明日' : n > 0
 
 // ★【0.04.43】★ 大事な予定：★を付けた予定（star）の、まだ終わっていない回を近い順に（1つの予定につき perEvent 回まで）
 //  何日か続く予定の途中なら「期間中」。繰り返しの予定は次の回。航海日誌の stars.js と同じ考え方
+//  ★【0.04.77】🎓 重要な試験（bigExam：入試・共通テストなど）も出す（★ が無くても）。いつもいちばん上（試験の中は日付順）
 function calStarList(perEvent = 1, days = 400) {
-  const all = calAllEvents().filter(e => e.star), today = calToday(), out = [], cnt = {}, seen = new Set();
+  const all = calAllEvents().filter(e => e.star || e.bigExam), today = calToday(), out = [], cnt = {}, seen = new Set();
   if (!all.length) return out;
   const back = Math.max(0, ...all.map(e => calSpan(e)));
   for (let i = -back; i <= days; i++) {
@@ -134,16 +135,23 @@ function calStarList(perEvent = 1, days = 400) {
       out.push({ ev: e, date: s0, end: end > s0 ? end : '' });
     });
   }
-  return out.sort((a, b) => a.date.localeCompare(b.date));
+  return out.sort((a, b) => (b.ev.bigExam ? 1 : 0) - (a.ev.bigExam ? 1 : 0) || a.date.localeCompare(b.date));
 }
 function calStarLeft(o) {
   const today = calToday();
   if (o.end && o.date <= today && o.end >= today) return o.date === today ? '今日から' : '期間中';
   return calLeftText(calDaysLeft(o.date));
 }
+// ★【0.04.77】いちばん近い 🎓 重要な試験は、大きく「あと何日」（list からは除く）
+function calExamHeroHTML(list) {
+  const o = list.find(x => x.ev.bigExam); if (!o) return '';
+  return `<div class="cal-exam-hero" onclick="calSelect('${o.end && o.date <= calToday() ? calToday() : o.date}', true)"><span class="cal-exam-ic">🎓</span><span class="cal-exam-t"><b>${escapeHtml(o.ev.title)}</b><span class="hint-small">${calMD(o.date)}${o.end ? `〜${calMD(o.end)}` : ''}${o.ev.start ? ' ' + o.ev.start : ''}</span></span><b class="cal-exam-left">${calStarLeft(o)}</b></div>`;
+}
 function calStarRowsHTML(list, max) {
-  return list.slice(0, max).map(o => { const n = calDaysLeft(o.date), left = calStarLeft(o), soon = n <= 7 || !/^あと/.test(left);
-    return `<div class="cal-up" onclick="calSelect('${o.end && o.date <= calToday() ? calToday() : o.date}', true)"><span class="cal-dot" style="background:${calType(o.ev).color}"></span><span class="cal-up-d">${calMD(o.date)}</span><span class="cal-up-t"><span class="cal-star">★</span> ${calType(o.ev).icon} ${escapeHtml(o.ev.title)}${o.end ? `（〜${calMD(o.end)}）` : ''}</span><b class="cal-left${soon ? ' soon' : ''}">${left}</b></div>`; }).join('');
+  const hero = list.find(x => x.ev.bigExam);
+  if (hero) list = list.filter(x => x !== hero);
+  return calExamHeroHTML(hero ? [hero] : []) + list.slice(0, max - (hero ? 1 : 0)).map(o => { const n = calDaysLeft(o.date), left = calStarLeft(o), soon = n <= 7 || !/^あと/.test(left);
+    return `<div class="cal-up" onclick="calSelect('${o.end && o.date <= calToday() ? calToday() : o.date}', true)"><span class="cal-dot" style="background:${calType(o.ev).color}"></span><span class="cal-up-d">${calMD(o.date)}</span><span class="cal-up-t">${o.ev.bigExam ? '<b>🎓' : '<span class="cal-star">★</span>'} ${calType(o.ev).icon} ${escapeHtml(o.ev.title)}${o.ev.bigExam ? '</b>' : ''}${o.end ? `（〜${calMD(o.end)}）` : ''}</span><b class="cal-left${soon ? ' soon' : ''}">${left}</b></div>`; }).join('');
 }
 
 // これからの大事な予定（テスト・試験期間・期限・予定。授業は除く）
@@ -179,7 +187,7 @@ function renderCalendar() {
     const ds = planDateStr(d), evs = calOn(ds, all);
     const exam = evs.find(e => e.type === 'exam' || (e.end && e.end > e.date));
     cells += `<div class="cal-cell${d.getMonth() !== m ? ' other' : ''}${ds === today ? ' today' : ''}${ds === _calSel ? ' sel' : ''}${d.getDay() === 0 ? ' sun' : d.getDay() === 6 ? ' sat' : ''}" onclick="calSelect('${ds}')" ${exam ? `style="--band:${calType(exam).color}"` : ''}>
-      <div class="cal-dn">${d.getDate()}</div>${evs.slice(0, 3).map(e => `<div class="cal-ev" style="--c:${calType(e).color}">${e.star ? '★' : ''}${escapeHtml(String(e.title).slice(0, 8))}</div>`).join('')}${evs.length > 3 ? `<div class="cal-more">+${evs.length - 3}</div>` : ''}</div>`;
+      <div class="cal-dn">${d.getDate()}</div>${evs.slice(0, 3).map(e => `<div class="cal-ev" style="--c:${calType(e).color}">${e.bigExam ? '🎓' : e.star ? '★' : ''}${escapeHtml(String(e.title).slice(0, 8))}</div>`).join('')}${evs.length > 3 ? `<div class="cal-more">+${evs.length - 3}</div>` : ''}</div>`;
   }
   const dayEvs = calOn(_calSel, all);
   const up = calUpcoming(45).slice(0, 12);
@@ -203,7 +211,7 @@ function calItemHTML(e, ds) {
   const s0 = calSpan(e) ? (calInstanceStart(e, ds) || e.date) : '';
   const sub = [t.label, calRepeatText(e), s0 ? `${calMD(s0)}〜${calMD(calInstanceEnd(e, s0))}` : '', e.place ? '📍' + e.place : '', g ? '👪 ' + g : '', e.sub ? '🔗 ' + ((calSubs.find(x => x.sid === e.sub) || {}).name || '購読') : '', e.gid && e.byName ? `${e.byName} さん` : ''].filter(Boolean).join('・');
   return `<div class="cal-item" style="border-left-color:${t.color}" onclick="calEditEvent(${jsArg(e.id)}, ${jsArg(e.gid)}, '${ds}')">
-    <div style="min-width:0; flex:1;"><b>${e.star ? '<span class="cal-star">★</span> ' : ''}${t.icon} ${escapeHtml(e.title)}</b><div class="hint-small">${calTimeText(e)}・${escapeHtml(sub)}</div>${e.note ? `<div class="hint-small cal-note">${linkifyHTML ? linkifyHTML(escapeHtml(e.note)) : escapeHtml(e.note)}</div>` : ''}</div>
+    <div style="min-width:0; flex:1;"><b>${e.bigExam ? '🎓 ' : ''}${e.star ? '<span class="cal-star">★</span> ' : ''}${t.icon} ${escapeHtml(e.title)}</b><div class="hint-small">${calTimeText(e)}・${escapeHtml(sub)}</div>${e.note ? `<div class="hint-small cal-note">${linkifyHTML ? linkifyHTML(escapeHtml(e.note)) : escapeHtml(e.note)}</div>` : ''}</div>
     <button class="chip" onclick="event.stopPropagation(); calGoogleAdd(${jsArg(e.id)}, ${jsArg(e.gid)})" title="Google カレンダーに追加">G＋</button></div>`;
 }
 function calSelect(ds, jump) {
@@ -277,6 +285,7 @@ function calEditor(e, occ) {
         <label class="section-label cal-lbl" style="margin-top:6px;">いつまで（空なら ずっと）</label><input type="date" id="calEdUntil" class="form-control" value="${escAttr(e.until || '')}"></div>
     </div>
     <label class="toggle-pill cal-star-pill" style="display:flex; align-items:center; gap:8px; margin-top:8px;"><input type="checkbox" id="calEdStar" ${e.star ? 'checked' : ''}><span><span class="cal-star">★</span> 重要な予定（「★ 大事な予定」とウィジェットに、あと何日かを出す）</span></label>
+    <label class="toggle-pill cal-star-pill" style="display:flex; align-items:center; gap:8px; margin-top:8px;"><input type="checkbox" id="calEdBigExam" ${e.bigExam ? 'checked' : ''}><span>🎓 重要な試験（入試・共通テストなど。「★ 大事な予定」とウィジェットの、いちばん上にあと何日かを出す）</span></label>
     <input type="text" id="calEdPlace" class="form-control" placeholder="場所（なくてもOK）" value="${escAttr(e.place || '')}" style="margin-top:8px;">
     <textarea id="calEdNote" class="form-control" rows="2" placeholder="メモ（範囲・持ち物など）" style="margin-top:8px;">${escapeHtml(e.note || '')}</textarea>
     <label class="section-label cal-lbl" style="margin-top:8px;">👪 共有先</label>
@@ -323,6 +332,7 @@ function calReadEditor() {
   const type = v('calEdType') || 'event';
   const e = { type, title: v('calEdTitle').trim(), date: v('calEdDate'), place: v('calEdPlace').trim(), note: v('calEdNote').trim() };
   if ((document.getElementById('calEdStar') || {}).checked) e.star = true; // ★【0.04.43】
+  if ((document.getElementById('calEdBigExam') || {}).checked) e.bigExam = true; // ★【0.04.77】
   if (v('calEdEnd') > e.date) e.end = v('calEdEnd'); // ★【0.04.39】どの種類でも
   if (v('calEdStart')) { e.start = v('calEdStart'); if (v('calEdEndTime')) e.endTime = v('calEdEndTime'); }
   const rep = v('calEdRepeat');
@@ -411,7 +421,7 @@ function calWidgetData() {
 }
 // ★【0.04.43】★ 大事な予定のウィジェットに渡す：1つの予定につき3回ぶんまで（日付が変わったら、ウィジェットが次の回を出す）
 function calStarWidgetData() {
-  return calStarList(3).slice(0, 60).map(o => ({ k: o.ev.gid + o.ev.id, n: String(o.ev.title).slice(0, 40), i: calType(o.ev).icon, d: o.date, e2: o.end || '', s: o.ev.start || '' }));
+  return calStarList(3).slice(0, 60).map(o => ({ k: o.ev.gid + o.ev.id, n: String(o.ev.title).slice(0, 40), i: o.ev.bigExam ? '🎓' : calType(o.ev).icon, d: o.date, e2: o.end || '', s: o.ev.start || '', ...(o.ev.bigExam ? { x: 1 } : {}) }));
 }
 function calAfterChange() {
   if (typeof appWidgetSync === 'function') appWidgetSync();
@@ -868,13 +878,14 @@ function calToShared(e) {
   const rec = e.rec && e.rec.freq && e.rec.freq !== 'none' ? e.rec
     : e.repeat ? { freq: 'weekly', interval: e.repeat === 'biweekly' ? 2 : 1, daysOfWeek: (e.days && e.days.length ? e.days : [calDow(e.date)]).slice().sort(), endType: e.until ? 'until' : 'never', endDate: e.until || null, endCount: null } : null;
   return { title: e.title || '', date: e.date, allDay: !e.start, startTime: e.start || '', endTime: e.endTime || '', location: e.place || '', notes: e.note || '',
-    recurrence: rec, excludedDates: e.skip || [], type: e.type || 'event', end: e.end || '', star: !!e.star, at: e.at || Date.now() };
+    recurrence: rec, excludedDates: e.skip || [], type: e.type || 'event', end: e.end || '', star: !!e.star, bigExam: !!e.bigExam, at: e.at || Date.now() };
 }
 function calFromShared(x) {
   const e = { title: x.title || '（名前なし）', date: x.date, at: x.at || 0 };
   if (!x.allDay && x.startTime) { e.start = x.startTime; if (x.endTime) e.endTime = x.endTime; }
   if (x.end && x.end > x.date) e.end = x.end;
   if (x.star) e.star = true; // ★【0.04.43】
+  if (x.bigExam) e.bigExam = true; // ★【0.04.77】🎓 重要な試験
   const r = x.recurrence;
   if (r && r.freq === 'weekly' && (parseInt(r.interval, 10) || 1) <= 2 && r.endType !== 'count') {
     e.repeat = (parseInt(r.interval, 10) || 1) === 2 ? 'biweekly' : 'weekly';
