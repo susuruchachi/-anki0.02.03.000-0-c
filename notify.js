@@ -203,7 +203,7 @@ function syncPushDoc(immediate) {
     const body = {
       uid: currentUser.uid, reminder: p.reminder, time: p.time, updates: p.updates, friends: p.friends, taunt: p.taunt, chat: p.chat, every: p.every,
       tzOffset: new Date().getTimezoneOffset(), weakCount: weakCardCount(), updatedAt: Date.now(),
-      tokens: { [token]: { at: Date.now(), ua: nativePushApp() ? 'android-native' : (isAndroidDevice() ? 'android' : isIOSDevice() ? 'ios' : 'other') + (isStandaloneApp() ? '-app' : '') } }
+      tokens: { [token]: Object.assign({ at: Date.now(), ua: nativePushApp() ? 'android-native' : (isAndroidDevice() ? 'android' : isIOSDevice() ? 'ios' : 'other') + (isStandaloneApp() ? '-app' : '') }, nativePushApp() && window.SusuruApp.studiedPushOk ? { sp1: 1 } : {}) } // ★【0.04.79】sp1：「今日解いた」の見えない知らせを受け取れるアプリ
     };
     if (lastStudy) body.lastStudyDate = lastStudy;
     try { await firestore.collection(PUSH_COL).doc(currentUser.uid).set(body, { merge: true }); }
@@ -233,6 +233,15 @@ function onNotifyAuthReady() {
 
 // 解いたら呼ぶ（quiz.js の recordDailyLog から）：今日は学習済み
 let _lastMarkedStudy = null;
+// ★【0.04.79】今日はじめて解いたら、どの端末からでも（通知を使っていない端末からも）「今日解いた」を置く（susuru_anki_push/{uid} の lastStudyDate・sp）。
+//  送信側（tools/push-notify.js の sendStudiedPings）が、Android のアプリに見えない知らせを送り、そちらのアラームを止める
+let _studiedPinged = '';
+function alarmStudiedPing() {
+  if (typeof currentUser === 'undefined' || !currentUser) return;
+  const today = localDateStr(); if (_studiedPinged === today) return; _studiedPinged = today;
+  try { localStorage.setItem('susuru_anki_last_study', today); } catch (e) {}
+  firestore.collection(PUSH_COL).doc(currentUser.uid).set({ uid: currentUser.uid, lastStudyDate: today, sp: true, spAt: Date.now(), tzOffset: new Date().getTimezoneOffset() }, { merge: true }).catch(() => { _studiedPinged = ''; });
+}
 function notifyMarkStudied() {
   const today = localDateStr();
   if (_lastMarkedStudy === today) return;

@@ -176,8 +176,10 @@ function appWidgetSync(now) {
   _widgetTimer = setTimeout(() => {
     try {
       const s = typeof getStreakInfo === 'function' ? getStreakInfo() : { cur: 0, best: 0, todayCount: 0 };
-      const days = Object.keys(studyDays || {}).filter(k => studyDayCount(studyDays[k]) > 0).sort();
-      const data = { streak: s.cur, best: s.best, today: s.todayCount, todayDate: getTodayStr(), last: days.length ? days[days.length - 1] : '', at: Date.now() };
+      // ★【0.04.79】「最後に解いた日」は、今日解いていれば今日、まだなら今日より前で一番新しい日
+      //  （前は一番新しい日をそのまま使っていたので、時計のずれた端末などで「未来の日」が入っていると、今日解いても Android のアプリが「まだ」と思ってアラームを鳴らしていた）
+      const tdy = getTodayStr(), days = Object.keys(studyDays || {}).filter(k => k < tdy && studyDayCount(studyDays[k]) > 0).sort();
+      const data = { streak: s.cur, best: s.best, today: s.todayCount, todayDate: tdy, last: s.doneToday ? tdy : (days.length ? days[days.length - 1] : ''), at: Date.now() };
       // ★【0.04.53】🛡️ お守りで守った日も「続いている最後の日」に（ウィジェット・アラームが途切れたと思わないように）
       try { const fz = Object.keys(gameDays || {}).filter(k => gameFrozen(k)).sort().pop(); if (fz && fz > data.last && fz < getTodayStr()) data.last = fz; } catch (e) {}
       if (typeof planList === 'function' && planList().length) {

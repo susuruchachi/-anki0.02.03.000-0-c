@@ -357,11 +357,27 @@ async function sendChatNotices() {
   }
   if (snap.size) console.log(`チャットのお知らせ: ${sent} 件送信（${snap.size} 件）`);
 }
+// ★【0.04.79】どこかの端末で今日はじめて解いたら（susuru_anki_push の sp: true）、Android のアプリ（sp1 の付いた端末）に見えない知らせを送り、
+//  連続記録のアラーム（鳴っている分・スヌーズ）を止めてもらう。通知は出ない（アプリの PushService が kind=studied を受け取る）
+async function sendStudiedPings() {
+  const snap = await db.collection(PUSH_COL).where('sp', '==', true).limit(100).get();
+  let sent = 0;
+  for (const doc of snap.docs) {
+    let d = null;
+    await db.runTransaction(async tx => { const s = await tx.get(doc.ref); const x = s.data() || {}; d = x.sp ? x : null; if (d) tx.update(doc.ref, { sp: false }); });
+    if (!d || !d.lastStudyDate) continue;
+    const toks = Object.entries(d.tokens || {}).filter(([, v]) => v && v.sp1).map(([t]) => t);
+    if (!toks.length) continue;
+    sent += await sendToUser(doc.ref, { uid: d.uid, tokens: Object.fromEntries(toks.map(t => [t, d.tokens[t]])) }, { kind: 'studied', date: d.lastStudyDate });
+  }
+  if (snap.size) console.log(`「今日解いた」の知らせ: ${sent} 件送信（${snap.size} 人）`);
+}
 // ★ chat の回：CHAT_LOOP_SEC 秒のあいだ、20秒ごとに見る（定期実行は5分ごとなので、その間もすぐ届くように）
 async function chatLoop() {
   const until = Date.now() + (Number(process.env.CHAT_LOOP_SEC) || 0) * 1000;
   do {
     await sendChatNotices().catch(e => console.log('チャットのお知らせに失敗:', e.message));
+    await sendStudiedPings().catch(e => console.log('「今日解いた」の知らせに失敗:', e.message));
     if (Date.now() + 20000 > until) break;
     await new Promise(r => setTimeout(r, 20000));
   } while (true);
@@ -399,6 +415,7 @@ async function refreshIcalFeeds() {
 (async () => {
   if (MODE === 'chat') { await chatLoop(); await db.doc(META_DOC).set({ lastChatRunAt: Date.now() }, { merge: true }); return; }
   if (MODE === 'all') await sendChatNotices().catch(e => console.log('チャットのお知らせに失敗:', e.message));
+  if (MODE === 'all') await sendStudiedPings().catch(e => console.log('「今日解いた」の知らせに失敗:', e.message));
   if (MODE === 'all' || MODE === 'ical') await refreshIcalFeeds().catch(e => console.log('購読カレンダーの読み込みに失敗:', e.message));
   if (MODE === 'all' || MODE === 'friends' || MODE === 'reports') await sendReportNotices().catch(e => console.log('要望・報告のお知らせに失敗:', e.message));
   if (MODE === 'all' || MODE === 'friends') await sendFriendNotices().catch(e => console.log('フレンド申請のお知らせに失敗:', e.message));

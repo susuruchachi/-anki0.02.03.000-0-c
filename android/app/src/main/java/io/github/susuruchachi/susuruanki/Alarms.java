@@ -180,6 +180,22 @@ public class Alarms {
         if (s != null && s.optBoolean("on", false)) reschedule(ctx);
     }
 
+    // ★【0.04.79】ほかの端末で今日解いた（プッシュの見えない知らせ）：ウィジェットのデータの「最後に解いた日」を進めて、アラームを止める
+    static void onStudiedPush(Context ctx, String date) {
+        if (date == null || !date.equals(StreakWidget.day(0))) return; // 今日の分だけ
+        try {
+            JSONObject w = widget(ctx);
+            if (date.compareTo(w.optString("last", "")) > 0) {
+                boolean cont = StreakWidget.day(-1).equals(w.optString("last", ""));
+                w.put("last", date);
+                if (!date.equals(w.optString("todayDate", ""))) { w.put("todayDate", date); w.put("today", 1); if (cont) w.put("streak", w.optInt("streak", 0) + 1); else w.put("streak", 1); }
+                ctx.getSharedPreferences(StreakWidget.PREFS, Context.MODE_PRIVATE).edit().putString("data", w.toString()).apply();
+                StreakWidget.refreshAll(ctx);
+            }
+        } catch (Exception e) {}
+        onWidgetData(ctx);
+    }
+
     // ---------------- 鳴らす ----------------
     static void fire(Context ctx, Intent in) {
         String key = in.getStringExtra("key"); if (key == null) key = "";

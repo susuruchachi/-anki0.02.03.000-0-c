@@ -402,6 +402,7 @@ public class MainActivity extends Activity {
             });
         }
         // ★【0.04.27】通知（notify.js から）。WebView にはブラウザの通知（Web プッシュ）が無いので、アプリの通知を使う
+        @JavascriptInterface public boolean studiedPushOk() { return true; } // ★【0.04.79】「今日解いた」の見えない知らせを受け取れる
         @JavascriptInterface public boolean pushSupported() { return SusuruApplication.pushConfigured(MainActivity.this); }
         // 'granted' / 'denied'（一度ことわった・設定でオフ）/ 'default'（まだ聞いていない）
         @JavascriptInterface public String notifPermission() {

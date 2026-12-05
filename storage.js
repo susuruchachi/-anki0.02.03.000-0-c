@@ -808,6 +808,9 @@ function applyCloudState(r, { forcePush = false } = {}) {
   const differs = forcePush || syncFingerprint(buildSyncPayload()) !== syncFingerprint(r);
   if (differs && currentUser && cloudReady) backgroundCloudSave();
   refreshVisibleViews(viewFingerprint() !== before);
+  // ★【0.04.79】ほかの端末で解いた分が届いたら、ウィジェットとアラームにもすぐ知らせる（前は、アプリを裏に回すか、この端末で解くまで知らせず、画面は「解いた」なのにアラームが鳴っていた）
+  if (typeof appWidgetSync === 'function') appWidgetSync();
+  if (typeof appAlarmSync === 'function') appAlarmSync();
 }
 // 画面の表示に関係する部分だけの指紋（成績だけの変化では一覧を描き直さない）
 function viewFingerprint() {
