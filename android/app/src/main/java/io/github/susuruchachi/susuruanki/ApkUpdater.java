@@ -51,7 +51,7 @@ public class ApkUpdater {
     }
     // 起こされたとき：見えている画面がなく、プレイ中でなければ入れ替える
     static boolean autoOk(Context ctx) {
-        return visible == 0 && (!appAlive || MainActivity.jsIdle) && ready(ctx) && canSilent(ctx);
+        return visible == 0 && !StudyAudioService.playing && (!appAlive || MainActivity.jsIdle) && ready(ctx) && canSilent(ctx); // ★【0.04.87】すする学習の音声を流している間は入れ替えない
     }
 
     static File apkFile(Context ctx) { File d = new File(ctx.getCacheDir(), "apk"); d.mkdirs(); return new File(d, "susuruanki.apk"); }

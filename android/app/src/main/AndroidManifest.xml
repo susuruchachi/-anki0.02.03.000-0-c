@@ -14,6 +14,9 @@
     <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.VIBRATE" />
+    <!-- ★【0.04.87】すする学習の音声を、裏に回っても流しつづける（StudyAudioService） -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
 
     <!-- ★【0.04.52】 すするアプリ（ランチャー）が入っているかを見る（LauncherInstaller） -->
     <queries>
@@ -80,6 +83,8 @@
                 <action android:name="com.google.firebase.MESSAGING_EVENT" />
             </intent-filter>
         </service>
+        <!-- ★【0.04.87】すする学習のリスニングの音声を流している間だけ動く -->
+        <service android:name=".StudyAudioService" android:exported="false" android:foregroundServiceType="mediaPlayback" />
         <!-- ★【0.04.24】アプリの自動更新（入れた結果・閉じて1分後に起こす） -->
         <receiver android:name=".InstallResultReceiver" android:exported="false" />
         <!-- ★【0.04.52】 すするアプリを入れた結果（LauncherInstaller） -->
