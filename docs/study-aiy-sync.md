@@ -1,0 +1,245 @@
+# すする学習 ⇄ AIY スピーカー：タイマー・ストップウォッチの同期の設計
+
+この文書は、すする学習（`study/`）のタイマー・ストップウォッチ・ポモドーロを、管理者の自作 AIY スピーカー（Raspberry Pi + Google AIY Voice Kit）とそろえるための約束ごとです。
+2026-12-10 時点で、**すする学習の側（ウェブ）はこの約束どおりに作ってあります**。スピーカーの側のコードはまだありません。スピーカーを作るときは、この文書だけを見れば作れるように書いています。
+
+- ウェブ側の実装：`study/js/timer.js`（状態の変え方）、`study/js/core.js`（記録の書き方）
+- Firestore のルール：`docs/firestore.rules` の `susuru_study`
+
+---
+
+## 1. 考え方
+
+- **「いまの計測」は Firestore の文書1つ**：`susuru_study/{uid}/live/timer`
+  - スマホ・iPad・パソコン・スピーカーは、みんなこの文書を見て（リアルタイムの購読）、同じ時計を出す
+  - 操作（始める・止める…）をした端末だけが、この文書を書きかえる。**1秒ごとには書かない**
+- **時刻は「経過0にあたるサーバーの時刻（anchor）」で持つ**
+  - 動いているときの経過 = `いまのサーバー時刻 − anchor`
+  - 止めているときの経過 = `elapsed`（止めたときに入れる）
+  - だから、どの端末も自分で数えれば同じ数字になる（通信が切れても数えつづけられる）
+- **書きかえはトランザクションで**：2台が同時に押しても、どちらか1つだけが通る。`rev` が1ずつ増える
+- **記録（学習の記録）は、段階を終わらせた端末が1回だけ書く**。記録の ID は計測から決まる（`t_{runId}_{round}`）ので、もし2台が書いても同じ記録が上書きされるだけ
+
+## 2. 文書の形：`susuru_study/{uid}/live/timer`
+
+| 項目 | 型 | 意味 |
+|---|---|---|
+| `v` | number | 形の版。いまは `1` |
+| `runId` | string | 1回の計測（「はじめる」を押してから、やめるまで）の ID。記録の ID に使う |
+| `mode` | `"stopwatch"` / `"timer"` / `"pomodoro"` | 種類 |
+| `status` | `"idle"` / `"running"` / `"paused"` / `"done"` | `idle`=何もしていない、`done`=タイマーが鳴り終わって「OK」待ち |
+| `subject` | string | 科目（例：英語） |
+| `anchor` | number (ms) | `running` のとき、経過0にあたる**サーバー**の時刻（Unix ミリ秒） |
+| `elapsed` | number (ms) | `paused` / `done` のときの経過 |
+| `duration` | number (ms) | タイマー・ポモドーロの今の段階の長さ。ストップウォッチと `anki` の段階は `0`（自動では終わらない） |
+| `phase` | `"work"` / `"short"` / `"long"` / `"anki"` | ポモドーロの段階（ほかの種類はいつも `work`） |
+| `round` | number | ポモドーロの何周目か（1から。セットをまたいでも数えつづける） |
+| `pomo` | `{work, short, long, rounds, anki}` または `null` | ポモドーロの設定（分）。始めたときのものを持つ。`rounds` 周で1セット。`anki` が `false` でなければ、セットのあとに `anki` の段階 |
+| `segStart` | number (ms) | 今の段階を始めたサーバー時刻（記録の「はじめ」） |
+| `rev` | number | 書きかえるたびに +1 |
+| `by` | string | 最後に書いた端末。ウェブは `web-xxxx`、スピーカーは **`aiy-` で始める**（例 `aiy-living`） |
+| `at` | timestamp | 書いたときのサーバー時刻（`serverTimestamp()`） |
+
+文書が無いときは `status: "idle"` と同じ。
+
+### 表示のしかた
+
+```
+経過    = status == running ? (サーバー時刻 − anchor) : elapsed
+残り    = duration − 経過              （timer・pomodoro の work/short/long）
+出す数字 = mode が stopwatch か phase が anki → 経過、それ以外 → 残り
+```
+
+## 3. 時計のずれ（サーバー時刻）
+
+端末の時計はずれていることがあるので、`サーバー時刻 = 端末の時刻 + offset` で計算する。
+
+- **ウェブ**：自分が書いた文書が返ってきたとき、`at`（サーバーが入れた時刻）− 書いた瞬間の端末の時刻 を offset にする
+- **スピーカー**：Raspberry Pi は NTP（`systemd-timesyncd`）で合わせてあれば offset = 0 でよい。気になるなら、ウェブと同じやり方で求める
+- 1秒より小さいずれは気にしない
+
+## 4. 状態の変わり方
+
+```
+           start                    pause
+  idle ───────────▶ running ◀──────────────▶ paused
+   ▲                  │  resume                │
+   │ stop / reset     │ 時間になった（timer）    │ stop / reset
+   │                  ▼                        │
+   └──── OK ────── done                        │
+   └───────────────────────────────────────────┘
+```
+
+ポモドーロ（`pomo.rounds = 4` のとき）：
+
+```
+work(1) → short → [paused] work(2) → short → [paused] work(3) → short → [paused] work(4)
+  → anki（すするanki の週間プランの続き。[paused] で待つ → 「開く」で running → 「終わった」で次へ）
+  → long → [paused] work(5) → …
+```
+
+- 休けい（short・long）が終わったら、次の `work` は **`paused`・経過0** で止まって待つ（「始める」で `resume`）
+- `pomo.anki === false` なら anki の段階は飛ばして、すぐ `long`
+
+### 操作ごとの書きかえ（トランザクションの中で、いまの文書 `st` から次の文書を作る）
+
+`now` = サーバー時刻。各操作は、条件に合わないときは**何も書かない**（もう誰かが押した）。
+
+| 操作 | 条件 | 次の文書 |
+|---|---|---|
+| `start(mode, subject, minutes)` | `status != running` | 新しい `runId`、`status=running`、`anchor=now`、`segStart=now`、`elapsed=0`、`phase=work`、`round=1`、`duration`＝timer は分×60000・pomodoro は `pomo.work`×60000・stopwatch は0 |
+| `pause` | `status == running` | `status=paused`、`elapsed = now − anchor` |
+| `resume` | `status == paused` | `status=running`、`anchor = now − elapsed`（`segStart` が0なら `now`） |
+| `stop`（終わって記録） | `status != idle` | 経過が1分以上で `phase==work` なら**記録を書く**。文書は `idle`（`mode`・`subject` は残す） |
+| `reset`（記録せずにやめる） | `status != idle` | `idle` |
+| `finish`（時間になった） | `status==running` かつ `duration>0` かつ `now − anchor ≥ duration` | 下の表 |
+| `skip`（次へ・anki を終わった） | `status != idle` | `finish` と同じ（時間の条件なし。経過は `min(duration, 今の経過)`） |
+| `ok` | `status == done` | `idle` |
+
+`finish` / `skip` の次の文書：
+
+| いま | 次 | 記録 |
+|---|---|---|
+| timer | `status=done`、`elapsed=duration` | 1分以上なら書く |
+| pomodoro `work`、`round % rounds != 0` | `short`、running、`anchor=now`、`duration=short分` | 書く |
+| pomodoro `work`、`round % rounds == 0`、anki あり | `anki`、paused、`elapsed=0`、`duration=0` | 書く |
+| pomodoro `work`、`round % rounds == 0`、anki なし | `long`、running | 書く |
+| pomodoro `anki` | `long`、running | anki の経過が1分以上なら、`kind:"anki"` で書く（ID `t_{runId}_{round}_anki`） |
+| pomodoro `short` / `long` | `work`、`round+1`、paused、`elapsed=0`、`duration=work分` | なし |
+
+**時間になったのを見つけるのは、見ている全員**（ウェブもスピーカーも）。みんなが `finish` を投げても、トランザクションの条件で最初の1台だけが通る。スピーカーは、ほかの端末が閉じていても鳴らせるので、**スピーカーが動いていれば、スピーカーが鳴らして段階を進める**のがいちばん確実。
+
+## 5. 記録の書き方：`susuru_study/{uid}/logs/{YYYY-MM}`
+
+1か月ごとの文書に、`items.{記録のID}` として入れる（`set(..., merge: true)`）。月は**はじめの時刻の、日本時間の月**。
+
+```json
+{
+  "items": {
+    "t_m4abc12_3": {
+      "id": "t_m4abc12_3", "start": 1765340000000, "end": 1765341500000, "ms": 1500000,
+      "kind": "pomodoro", "subject": "英語", "note": "🍅 3回目", "updatedAt": 1765341500123
+    }
+  },
+  "month": "2026-12"
+}
+```
+
+- `kind`：`stopwatch` / `timer` / `pomodoro` / `audio` / `anki` / `manual`
+- ID：計測からの記録は `t_{runId}_{round}`（ストップウォッチ・タイマーは round=1）
+- `updatedAt` は書いた端末のミリ秒。同じ ID なら新しいほうが勝つ
+- 消すときは `del: true` を付けて上書き（本当には消さない）
+
+## 6. スピーカー側の作り方（おすすめ）
+
+### つなぎ方
+
+管理者だけが使うので、**Firebase Admin SDK（サービスアカウント）** がいちばん簡単です。
+
+1. Firebase コンソール →（すするanki のプロジェクト `susuruanki`）→ プロジェクトの設定 → サービスアカウント → 「新しい秘密鍵を生成」
+2. その JSON を Raspberry Pi の `~/.config/susuru/sa.json` に置く（`chmod 600`。**リポジトリには入れない**）
+3. `pip install firebase-admin`
+4. 自分の UID（`gIAmjFfGLGWHyk6PZuP1q86mQ5x1`）の文書だけを読む・書くように、コードで決めうちにする
+
+Admin SDK は Firestore のルールを通らない（何でも読み書きできる）ので、鍵は大事にしまうこと。
+ルールを通したいときは、メールとパスワードのログイン（Identity Toolkit の REST）で ID トークンを取り、Firestore の REST API を使う方法もある（そのときは購読の代わりに数秒ごとの読み直しになる）。
+
+### 動きのひな形（Python）
+
+```python
+import time, uuid, threading
+import firebase_admin
+from firebase_admin import credentials, firestore
+
+UID = "gIAmjFfGLGWHyk6PZuP1q86mQ5x1"
+DEVICE = "aiy-living"
+firebase_admin.initialize_app(credentials.Certificate("/home/pi/.config/susuru/sa.json"))
+db = firestore.client()
+live = db.document(f"susuru_study/{UID}/live/timer")
+state = {}
+
+def now_ms():           # NTP で合っていれば、これがサーバー時刻
+    return int(time.time() * 1000)
+
+def elapsed(st):
+    return now_ms() - st["anchor"] if st.get("status") == "running" else st.get("elapsed", 0)
+
+def on_snap(docs, changes, read_time):
+    global state
+    state = docs[0].to_dict() if docs and docs[0].exists else {"status": "idle"}
+live.on_snapshot(on_snap)
+
+@firestore.transactional
+def _apply(tx, fn):
+    snap = live.get(transaction=tx)
+    cur = snap.to_dict() if snap.exists else {"status": "idle", "rev": 0}
+    nxt = fn(dict(cur))
+    if nxt is None:
+        return None
+    nxt.update(rev=cur.get("rev", 0) + 1, by=DEVICE, at=firestore.SERVER_TIMESTAMP, v=1)
+    tx.set(live, nxt)
+    return nxt
+
+def apply(fn):
+    return _apply(db.transaction(), fn)
+
+# 例：「ポモドーロをはじめて」
+def start_pomodoro(subject="英語", pomo=None):
+    pomo = pomo or {"work": 25, "short": 5, "long": 15, "rounds": 4, "anki": True}
+    t = now_ms()
+    return apply(lambda st: None if st.get("status") == "running" else dict(
+        runId=uuid.uuid4().hex[:12], mode="pomodoro", status="running", subject=subject,
+        anchor=t, elapsed=0, segStart=t, duration=pomo["work"] * 60000,
+        phase="work", round=1, pomo=pomo))
+
+def pause():
+    t = now_ms()
+    return apply(lambda st: None if st.get("status") != "running" else {**st, "status": "paused", "elapsed": t - st["anchor"]})
+
+def resume():
+    t = now_ms()
+    return apply(lambda st: None if st.get("status") != "paused" else {**st, "status": "running", "anchor": t - st.get("elapsed", 0), "segStart": st.get("segStart") or t})
+
+# 1秒ごとに：時間になったら finish（4章の表のとおり。記録も書く）、残りを読み上げ・LED に出す
+def loop():
+    while True:
+        st = state
+        if st.get("status") == "running" and st.get("duration") and elapsed(st) >= st["duration"]:
+            finish()   # 4章の表のとおりに作る。通ったら音を鳴らす
+        time.sleep(1)
+```
+
+`finish()`・`stop()`・記録の書き込みは、4章・5章の表をそのまま写せば作れます（ウェブの `Timer.finishPhase` / `Timer.stop` / `sessionOf` が同じことをしています）。
+
+### 声の操作の例（AIY の Assistant / ローカルの音声認識で）
+
+| 言うこと | すること |
+|---|---|
+| 「ポモドーロはじめて」「英語のポモドーロ」 | `start_pomodoro(subject)` |
+| 「タイマー 30分」 | `start("timer", minutes=30)` |
+| 「ストップウォッチ」 | `start("stopwatch")` |
+| 「止めて」「ちょっと待って」 | `pause()` |
+| 「つづけて」「再開」 | `resume()`（ポモドーロで次の集中を待っているときもこれ） |
+| 「終わり」 | `stop()`（記録する） |
+| 「あと何分？」 | 残りを読み上げ |
+| 「すするanki 終わった」 | anki の段階で `skip()` |
+
+### スピーカーが鳴らすとき
+
+- `work` が終わった：「おつかれさま。5分休けいです」
+- 休けいが終わった：「休けいおわり。つづけてと言うと、次の集中を始めます」
+- 1セット終わった（`anki` に入った）：「1セット終わりました。すするankiで週間プランの続きをしましょう」
+- タイマー（`done`）：アラーム音
+
+## 7. ためすこと（スピーカーを作ったら）
+
+1. スマホのすする学習でストップウォッチを始める → スピーカーが同じ経過を言える
+2. スピーカーで「止めて」→ スマホの表示がすぐ止まる（`by` が `aiy-…` になっている）
+3. スマホを閉じたまま、ポモドーロの `work` が終わる → スピーカーが鳴らし、`logs/{月}` に記録が1件だけ入る
+4. スマホとスピーカーで同時に「一時停止」→ `rev` は1つだけ増える
+5. ネットを切ったスピーカーが戻ったとき、古い状態で上書きしない（必ずトランザクションで読み直してから書く）
+
+## 8. これから変えるときの約束
+
+- 文書の形を変えるときは `v` を上げて、古い `v` を読めるようにしておく
+- 新しい項目を足すのはよい（知らない項目は、ほかの端末がそのまま残す。ウェブはトランザクションで文書を丸ごと作り直すので、**ウェブ側にも足すこと**）
