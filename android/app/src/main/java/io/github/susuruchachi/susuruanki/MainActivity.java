@@ -484,6 +484,12 @@ public class MainActivity extends Activity {
         // いまプレイ中でないか（裏に回ったときに入れ替えてよいか）
         @JavascriptInterface public void apkSetIdle(boolean idle) { jsIdle = idle; }
         // ★【0.04.87】すする学習：リスニングの音声を流している間は、裏に回っても流しつづける（StudyAudioService）
+        // ★【0.04.88】すする学習のアプリ（io.github.susuruchachi.susurustudy）が入っていれば、そちらを開く（true）。無ければ false（このアプリの中で study/）
+        @JavascriptInterface public boolean openStudyApp() {
+            Intent i = getPackageManager().getLaunchIntentForPackage("io.github.susuruchachi.susurustudy");
+            if (i == null) return false;
+            try { startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); return true; } catch (Exception e) { return false; }
+        }
         @JavascriptInterface public void audioPlaying(boolean on, String title) {
             if (on) StudyAudioService.start(MainActivity.this, title); else StudyAudioService.stop(MainActivity.this);
         }

@@ -172,7 +172,7 @@ const Audio_ = {
     el.addEventListener('pause', () => { if (this.cur) this.setMeta(this.cur, { pos: el.currentTime }); if (!gapUntil) this.flushListen(); this.renderPlayer(); });
     // iOS アプリ（すするアプリ）・Android アプリ（すするanki）の中：流している間だけ、画面を消しても流れるようにしてもらう
     const iosAudio = on => {
-      try { window.StudyApp && StudyApp.audioPlaying && StudyApp.audioPlaying(on); } catch (e) {}
+      try { window.StudyApp && StudyApp.audioPlaying && StudyApp.audioPlaying(!!on, on && this.cur ? ((this.lib[this.cur] || {}).name || '') : ''); } catch (e) {} // iOS は1つ目だけ見る・Android のすする学習アプリは名前を通知に出す
       try { window.SusuruApp && SusuruApp.audioPlaying && SusuruApp.audioPlaying(!!on, on && this.cur ? ((this.lib[this.cur] || {}).name || '') : ''); } catch (e) {}
     };
     el.addEventListener('play', () => { iosAudio(true); this.renderPlayer(); });

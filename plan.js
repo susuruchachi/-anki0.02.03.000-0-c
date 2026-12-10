@@ -224,6 +224,8 @@ if ('serviceWorker' in navigator) navigator.serviceWorker.addEventListener('mess
 // ★【0.04.86】すする学習を開く（iOS の「すするアプリ」の中では、すする学習のタイルに切りかえる）
 function openStudy() {
   if (window.SusuruLauncher && typeof SusuruLauncher.openApp === 'function') { try { SusuruLauncher.openApp('study'); return; } catch (e) {} }
+  // ★【0.04.88】Android：すする学習のアプリが入っていれば、そちらを開く（入っていなければ、このアプリの中で study/）
+  if (window.SusuruApp && typeof SusuruApp.openStudyApp === 'function') { try { if (SusuruApp.openStudyApp()) return; } catch (e) {} }
   location.href = 'study/';
 }
 // ★【0.04.83】すする学習から来たときは、右下に「すする学習に戻る」ボタン（ポモドーロの続きへ）
@@ -231,6 +233,7 @@ function planShowBackToStudy() {
   if (document.getElementById('backToStudy')) return;
   const b = document.createElement('a');
   b.id = 'backToStudy'; b.href = 'study/'; b.textContent = '⏱ すする学習に戻る';
+  b.onclick = e => { e.preventDefault(); openStudy(); };
   b.style.cssText = 'position:fixed;right:12px;bottom:calc(76px + env(safe-area-inset-bottom));z-index:9999;background:var(--primary);color:#fff;padding:10px 14px;border-radius:999px;font-weight:700;text-decoration:none;box-shadow:0 4px 14px rgba(0,0,0,.35);font-size:14px;';
   document.body.appendChild(b);
 }
@@ -562,7 +565,23 @@ function planPublishForStudy() {
       tasks: planTasks().map(t => ({ key: t.key, title: t.title, sub: t.sub || '', done: !!t.done, progress: typeof t.progress === 'number' ? t.progress : (t.done ? 1 : 0), locked: !!t.locked, upcoming: !!t.upcoming, optional: !!t.optional, overdue: !!t.overdue })) }; });
     const st = typeof getStreakInfo === 'function' ? getStreakInfo() : null;
     localStorage.setItem('susuru_anki_for_study', JSON.stringify({ at: Date.now(), plans, streak: st }));
+    planPublishForStudyCloud(plans, st);
   } catch (e) {}
+}
+// ★【0.04.88】クラウドにも写す（susuru_study/{uid}/meta/anki。本人だけ読み書き）：すする学習の Android アプリ・ほかの端末のすする学習でも見えるように
+//  中身が変わったときだけ、続けて変わるときは5秒まとめて書く
+let _planStudyKey = '', _planStudyTimer = null;
+function planPublishForStudyCloud(plans, streak) {
+  if (typeof currentUser === 'undefined' || !currentUser || typeof firestore === 'undefined') return;
+  const key = currentUser.uid + JSON.stringify([plans, streak]);
+  if (key === _planStudyKey) return;
+  clearTimeout(_planStudyTimer);
+  _planStudyTimer = setTimeout(() => {
+    _planStudyKey = key;
+    firestore.collection('susuru_study').doc(currentUser.uid).collection('meta').doc('anki')
+      .set({ at: Date.now(), plans: JSON.parse(JSON.stringify(plans)), streak: streak ? JSON.parse(JSON.stringify(streak)) : null })
+      .catch(e => { _planStudyKey = ''; console.warn('すする学習への週間プランの写しに失敗:', e.message); });
+  }, 5000);
 }
 
 // ---------------- 通知 ----------------

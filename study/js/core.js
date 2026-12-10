@@ -4,7 +4,7 @@
 //  ・データは Firestore の susuru_study/{uid} 以下（本人だけ読み書きできる。docs/firestore.rules）
 //  ・ログインしていなくても、この端末の中だけで使える
 // ================================================================
-const STUDY_VERSION = '1.5.0';
+const STUDY_VERSION = '1.6.0';
 const ADMIN_UID = 'gIAmjFfGLGWHyk6PZuP1q86mQ5x1'; // すするanki の updates.js と同じ（AIY スピーカーの欄を出すのは管理者だけ）
 
 const firebaseConfig = {
@@ -144,7 +144,10 @@ const authWaiters = [];
 auth.onAuthStateChanged(async u => {
   S.user = u;
   const box = $('#loginState');
-  if (box) box.innerHTML = u ? `☁️ ${esc(u.displayName || u.email || 'ログイン中')}` : `<a href="../" class="link">すするankiでログイン</a>すると、ほかの端末とそろいます`;
+  // ★【1.6.0】すする学習の Android アプリの中では、ここでログイン（inapp.js）
+  const inApp = window.InApp && InApp.on;
+  if (box) box.innerHTML = u ? `☁️ ${esc(u.displayName || u.email || 'ログイン中')}` : inApp ? `<a href="#" class="link" id="inAppLogin">ログイン</a>すると、ほかの端末とそろいます` : `<a href="../" class="link">すするankiでログイン</a>すると、ほかの端末とそろいます`;
+  const il = $('#inAppLogin'); if (il) il.onclick = e => { e.preventDefault(); InApp.login(); };
   document.body.classList.toggle('is-admin', !!u && u.uid === ADMIN_UID);
   document.body.classList.toggle('signed-in', !!u);
   if (u) {
