@@ -12,6 +12,7 @@ const Records = {
     $('#rExportJson').onclick = () => this.exportJson();
     $('#rExportCsv').onclick = () => this.exportCsv();
     $('#rImport').onchange = e => { const f = e.target.files[0]; e.target.value = ''; if (f) this.importFile(f); };
+    window.addEventListener('study-auth', () => this.pullReviews());
     this.render();
   },
   from() {
@@ -31,7 +32,8 @@ const Records = {
     const max = Math.max(1, ...Object.values(bySub));
     $('#rSummary').innerHTML = `<div class="stats"><div><b>${fmtDur(today)}</b><span>今日</span></div><div><b>${fmtDur(total)}</b><span>${{ day: '今日', week: '今週', month: '今月', all: 'これまで' }[this.range]}</span></div><div><b>${items.length}</b><span>回</span></div></div>`
       + Object.entries(bySub).sort((a, b) => b[1] - a[1]).map(([k, v]) => `<div class="bar-row"><span>${esc(k)}</span><div class="bar"><i style="width:${(v / max * 100).toFixed(1)}%"></i></div><span class="num">${fmtDur(v)}</span></div>`).join('')
-      + this.weekChart(all);
+      + this.weekChart(all) + (this.range === 'week' ? this.reviewHTML(all) : '');
+    const rv = $('#rvText'); if (rv) rv.onchange = () => this.saveReview(rv.value);
     if (!items.length) { box.innerHTML = '<p class="muted">この期間の記録はまだありません。</p>'; return; }
     let last = '', html = '';
     items.forEach(s => {
@@ -43,6 +45,36 @@ const Records = {
     });
     box.innerHTML = html;
     $$('.row.rec', box).forEach(r => { $('.more', r).onclick = () => this.edit(Store.sessions[r.dataset.id]); });
+  },
+  // ---------- 📝 週の振り返り ----------
+  weekKey(off = 0) { const d = new Date(); d.setHours(12, 0, 0, 0); d.setDate(d.getDate() - (d.getDay() + 6) % 7 + off * 7); return dayStr(d.getTime()); },
+  reviewHTML(all) {
+    const k = this.weekKey(), kPrev = this.weekKey(-1), kNext = this.weekKey(1);
+    const sum = (a, b) => all.filter(s => { const d = dayStr(s.start); return d >= a && d < b; }).reduce((x, s) => x + (s.ms || 0), 0);
+    const now = sum(k, kNext), prev = sum(kPrev, k);
+    // 目標を達成した日
+    let met = 0, goalDays = 0, best = null;
+    for (let i = 0; i < 7; i++) {
+      const d = new Date(k + 'T12:00'); d.setDate(d.getDate() + i); const ds = dayStr(d.getTime()); if (ds > dayStr()) break;
+      const g = Plans.goalsOn(ds), dn = Plans.doneOn(ds), tot = Object.values(dn).reduce((a, b) => a + b, 0);
+      if (!best || tot > best.ms) best = { ds, ms: tot };
+      const subs = Object.keys(g); if (!subs.length) continue; goalDays++;
+      if (subs.every(x => (dn[x] || 0) >= g[x] * 60000)) met++;
+    }
+    const diff = now - prev, rv = lsGet('study_reviews', {})[k] || {};
+    return `<div class="review"><h4>📝 今週の振り返り</h4>
+      <p>先週より <b>${diff >= 0 ? '+' : '−'}${fmtDur(Math.abs(diff))}</b>（先週 ${fmtDur(prev)}）${goalDays ? `・目標を全部やれた日 <b>${met}/${goalDays}日</b>` : ''}${best && best.ms ? `・いちばんやった日 ${+best.ds.slice(5, 7)}/${+best.ds.slice(8)}（${fmtDur(best.ms)}）` : ''}</p>
+      <textarea id="rvText" rows="3" placeholder="よかったこと・来週かえること">${esc(rv.text || '')}</textarea></div>`;
+  },
+  saveReview(text) {
+    const k = this.weekKey(), all = lsGet('study_reviews', {}); all[k] = { text, at: Date.now() }; lsSet('study_reviews', all);
+    if (S.user) userRef().collection('meta').doc('reviews').set({ items: { [k]: all[k] } }, { merge: true }).catch(e => console.warn(e));
+    toast('📝 振り返りを保存しました');
+  },
+  async pullReviews() {
+    if (!S.user) return;
+    try { const d = await userRef().collection('meta').doc('reviews').get(); const r = (d.exists && d.data().items) || {}, l = lsGet('study_reviews', {});
+      Object.entries(r).forEach(([k, v]) => { if (!l[k] || (v.at || 0) > (l[k].at || 0)) l[k] = v; }); lsSet('study_reviews', l); this.render(); } catch (e) { console.warn(e); }
   },
   // この7日間の棒グラフ
   weekChart(all) {
@@ -83,7 +115,7 @@ const Records = {
     setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
   },
   exportJson() {
-    const data = { app: 'susuru-study', version: STUDY_VERSION, exportedAt: new Date().toISOString(), sessions: Object.values(Store.sessions), settings: Store.settings,
+    const data = { app: 'susuru-study', version: STUDY_VERSION, exportedAt: new Date().toISOString(), sessions: Object.values(Store.sessions), settings: Store.settings, plans: Object.values(Plans.items), reviews: lsGet('study_reviews', {}),
       audio: Audio_.list().map(({ id, name, folder, duration, pos, marks, size }) => ({ id, name, folder, duration, pos, marks, size })) };
     this.download(`susuru-study-${dayStr()}.json`, JSON.stringify(data, null, 1), 'application/json');
   },
@@ -98,6 +130,8 @@ const Records = {
     try {
       if (/^\s*[{[]/.test(text)) {
         const j = JSON.parse(text); arr = Array.isArray(j) ? j : (j.sessions || []);
+        if (Array.isArray(j.plans)) j.plans.forEach(pl => { const cur = Plans.items[pl.id]; if (pl.id && (!cur || (pl.at || 0) > (cur.at || 0))) Plans.save(Object.assign({}, pl)); });
+        if (j.reviews) { const l = lsGet('study_reviews', {}); Object.entries(j.reviews).forEach(([k, v]) => { if (!l[k] || (v.at || 0) > (l[k].at || 0)) l[k] = v; }); lsSet('study_reviews', l); }
         if (j.audio) j.audio.forEach(a => { const cur = Audio_.lib[a.id]; if (cur) Audio_.setMeta(a.id, { marks: a.marks || cur.marks, pos: a.pos ?? cur.pos }); });
       } else {
         // CSV：日付,はじめ,分,科目,種類,メモ（,id）

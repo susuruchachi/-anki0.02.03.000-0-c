@@ -6,7 +6,7 @@ const App = {
     $('#ver').textContent = 'v' + STUDY_VERSION;
     $$('#nav button').forEach(b => b.onclick = () => this.go(b.dataset.tab));
     this.go(lsGet('study_tab', 'timer'));
-    Settings.init(); Timer.init(); Audio_.init(); Records.init();
+    Settings.init(); Timer.init(); Audio_.init(); Records.init(); Plans.init();
     Timer.renderSubjects();
   },
   go(tab) {
@@ -14,6 +14,7 @@ const App = {
     $$('.tab').forEach(t => t.hidden = t.id !== 'tab-' + tab);
     lsSet('study_tab', tab);
     if (tab === 'records') Records.render();
+    if (tab === 'plan') Plans.render();
   },
 };
 
