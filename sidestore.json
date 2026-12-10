@@ -18,12 +18,12 @@
       "category": "utilities",
       "versions": [
         {
-          "version": "0.04.77",
-          "buildVersion": "4077",
-          "date": "2026-12-03",
-          "localizedDescription": "すするアプリ v0.04.77。くわしい変更は、すするanki の 📢 お知らせを見てください。",
-          "downloadURL": "https://susuruchachi.github.io/-anki0.02.03.000-0-c/apk/susuruanki-ios.ipa?v=0.04.77",
-          "size": 512409,
+          "version": "0.04.80",
+          "buildVersion": "4080",
+          "date": "2026-12-10",
+          "localizedDescription": "すするアプリ v0.04.80。くわしい変更は、すするanki の 📢 お知らせを見てください。",
+          "downloadURL": "https://susuruchachi.github.io/-anki0.02.03.000-0-c/apk/susuruanki-ios.ipa?v=0.04.80",
+          "size": 512404,
           "minOSVersion": "26.0"
         }
       ],
