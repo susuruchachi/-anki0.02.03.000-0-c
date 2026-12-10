@@ -7,7 +7,7 @@ on:
   # ★ サイトは main から公開している（2026/11/27〜）。main で ios/ が変わったとき（PR をマージしたとき）に作って、main に置く
   push:
     branches: [main]
-    paths: ['ios/**', '.github/workflows/ios-ipa.yml']
+    paths: ['ios/**', '.github/workflows/ios-ipa.yml', 'tools/make-sidestore-source.py']
   workflow_dispatch:
     inputs:
       publish:
@@ -64,8 +64,10 @@ jobs:
         run: |
           cp ios/susuruanki-ios.ipa apk/susuruanki-ios.ipa
           sed -i '' "s/^const IOS_APP_VERSION = \"[^\"]*\"/const IOS_APP_VERSION = \"$V\"/" version-info.js
+          # ★【0.04.80】SideStore のソースも新しい .ipa に合わせる（SideStore に「更新」が出る）
+          python3 tools/make-sidestore-source.py apk/susuruanki-ios.ipa > sidestore.json
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add apk/susuruanki-ios.ipa version-info.js
+          git add apk/susuruanki-ios.ipa version-info.js sidestore.json
           git commit -m "iOS アプリ $V を公開" || echo "変更なし"
           git pull --rebase origin "${GITHUB_REF_NAME}" && git push

@@ -101,7 +101,7 @@ final class UpdateNotifier {
             let last = d.string(forKey: iosKey) // 前に知らせた版（同じ版は1回だけ知らせる）
             if Self.newer(ios, than: mine), last.map({ Self.newer(ios, than: $0) }) ?? true, canNotify {
                 await post(id: "update.ios.\(ios)", title: "📲 すするアプリの新しい版 v\(ios)",
-                           body: "すするanki の設定から .ipa をダウンロードして、iloader で入れ直してください（データはそのまま）",
+                           body: "SideStore の「My Apps」の「更新」から入れ直してください（データはそのまま）",
                            open: "susuruanki://open?app=anki&page=pgBackup")
             }
             if Self.newer(ios, than: mine), canNotify { d.set(ios, forKey: iosKey) }
