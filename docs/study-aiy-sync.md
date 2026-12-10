@@ -29,6 +29,7 @@
 | `mode` | `"stopwatch"` / `"timer"` / `"pomodoro"` | 種類 |
 | `status` | `"idle"` / `"running"` / `"paused"` / `"done"` | `idle`=何もしていない、`done`=タイマーが鳴り終わって「OK」待ち |
 | `subject` | string | 科目（例：英語） |
+| `memo` | string | 何をするか（例：英単語 p.30〜45）。記録の `note` に入る。無くてもよい |
 | `anchor` | number (ms) | `running` のとき、経過0にあたる**サーバー**の時刻（Unix ミリ秒） |
 | `elapsed` | number (ms) | `paused` / `done` のときの経過 |
 | `duration` | number (ms) | タイマー・ポモドーロの今の段階の長さ。ストップウォッチと `anki` の段階は `0`（自動では終わらない） |
