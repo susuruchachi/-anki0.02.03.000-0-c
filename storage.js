@@ -112,6 +112,31 @@ let cloudReady = false;           // 起動後の最初の同期が終わるま�
 let cloudUnsubscribe = null;      // 自分のデータのリアルタイム監視
 let _myWriteIds = [];             // 自分が書き込んだ writeId（自分の書き込みの「こだま」を無視するため）
 let _lastSeenWriteId = null;
+// ★【0.04.81】起動のたびにクラウドから全部（カード・画像。数MBになる）を読み直していたのが遅さの一番の原因だった。
+//  この端末がクラウドのどの版（writeId）まで取り込んだかを覚えておき（susuru_anki_cloud_seen = { uid, w, n: カード数, c: 1＝そのあと手元で変えていない }）、
+//  起動したときクラウドの本体の writeId が同じなら、分けて置いた部分（parts）を読まずに済ませる。手元で変えていたら書き込むだけ
+const CLOUD_SEEN_KEY = 'susuru_anki_cloud_seen';
+let _localLoadFailed = false, _localDirty = true, _dirtySeq = 0, _localWritePromise = null;
+function readSeenMark() { try { return JSON.parse(localStorage.getItem(CLOUD_SEEN_KEY) || 'null'); } catch (e) { return null; } }
+function writeSeenMark(m) { try { if (m) localStorage.setItem(CLOUD_SEEN_KEY, JSON.stringify(m)); else localStorage.removeItem(CLOUD_SEEN_KEY); } catch (e) {} }
+(() => { const m = readSeenMark(); _localDirty = !(m && m.c); })();
+// 手元を変えた（saveData）：取り込んだ版のあとに変更がある、と覚える
+function markLocalDirty() {
+  _dirtySeq++;
+  if (_localDirty) return;
+  _localDirty = true;
+  const m = readSeenMark(); if (m) { m.c = 0; writeSeenMark(m); }
+}
+// クラウドの版 writeId まで手元に取り込んだ（手元に書き終えてから覚える）。clean：そのあと手元で変えていない
+function markCloudSeen(writeId, clean) {
+  if (!currentUser || !writeId) return;
+  const uid = currentUser.uid, n = db.length, seq = _dirtySeq;
+  Promise.resolve(_localWritePromise).catch(() => {}).then(() => {
+    const ok = clean && seq === _dirtySeq;
+    if (ok) _localDirty = false;
+    writeSeenMark({ uid, w: writeId, n, c: ok ? 1 : 0 });
+  });
+}
 
 const DEVICE_ID = (() => {
   try {
@@ -292,6 +317,7 @@ function loadData() {
       .then(v => applyLocalRaw(v, true))
       .catch(e => {
         console.error('IndexedDB から読めませんでした:', e);
+        _localLoadFailed = true;
         setTimeout(() => alert('⚠️ この端末の保存データを読み込めませんでした。\nログインしているならクラウドから復元されます。'), 0);
       })
       .then(finishLoadData);
@@ -332,6 +358,7 @@ function applyLocalRaw(raw, fromIdb) {
   } catch(e){
     // ★【0.03.13】保存データが壊れていて読めなかったときは、上書きして失う前に別の場所へ退避する
     console.error('保存データを読めませんでした:', e);
+    _localLoadFailed = true;
     if (fromIdb) localIdbSet(STORAGE_KEY + '_unreadable', raw).catch(() => {}); // ★【0.04.62】IndexedDB の分は IndexedDB に退避
     else try {
       if (raw && !localStorage.getItem(STORAGE_KEY + '_unreadable')) localStorage.setItem(STORAGE_KEY + '_unreadable', raw);
@@ -424,7 +451,8 @@ function writeLocal() {
   }
   // ★【0.04.62】大きいとき・localStorage に入らなかったときは IndexedDB に置く（入れ終えてから localStorage を目印にかえる）
   if (!ok) {
-    localIdbSet(STORAGE_KEY, json).then(() => {
+    _localWritePromise = localIdbSet(STORAGE_KEY, json);
+    _localWritePromise.then(() => {
       if (_localInIdb) return;
       _localInIdb = true;
       try { localStorage.setItem(STORAGE_KEY, JSON.stringify({ __idb__: 1, at: Date.now() })); } catch (e) {}
@@ -448,6 +476,7 @@ function flushPendingSaves() {
   if (syncTimeout && currentUser && cloudReady) { clearTimeout(syncTimeout); syncTimeout = null; backgroundCloudSave(); }
 }
 function saveData(immediate = false) {
+  markLocalDirty(); // ★【0.04.81】
   ensureSystemSanity();
   updateStructStamp();
   if (immediate) writeLocal();
@@ -527,7 +556,8 @@ function encodeCloudBody(payload) {
     body.db = JSON.parse(dbJson);
     size = fsSize(body) + CLOUD_DOC_EXTRA + 32;
   }
-  if (size > CLOUD_DOC_LIMIT || _cloudForceParts) {
+  // ★【0.04.81】64KB を超えたら分けて置く（本体を小さくしておくと、変わっていないときは本体だけ読めば済む。前は 1MB まで本体に入れていて、起動のたびに丸ごと読んでいた）
+  if (size > CLOUD_PARTS_FROM || _cloudForceParts) {
     // ★【0.04.64】1MB に収まらないときは、カード・暗記テストの途中経過・質問をまとめて圧縮し、900KB ずつに分けて
     //  susuru_anki_users/{uid}/parts/p0, p1, … に置く（最大9つ＝約8MB）。本体には小さい情報と、分けた数だけを入れる
     if (typeof pako === 'undefined' || !(firebase.firestore && firebase.firestore.Blob)) { const err = new CloudTooLargeError('too_large'); err.size = size; throw err; }
@@ -550,6 +580,7 @@ function encodeCloudBody(payload) {
   return body;
 }
 const CLOUD_PART_SIZE = 900000, CLOUD_MAX_PARTS = 9;
+const CLOUD_PARTS_FROM = 65536;
 // 分けて保存するときも本体に残すもの（前の版の端末がフォルダーを消さないように）
 const CLOUD_KEEP_PLAIN = ['categories', 'categoryTree', 'deletedCats', 'catStamps', 'subscribedDocs', 'ownedDocs', 'structAt', 'docStamps', 'catSubjects', 'catSkip'];
 function cloudPartRef(i) { return userDocRef().collection('parts').doc('p' + i); }
@@ -638,6 +669,7 @@ async function backgroundCloudSave() {
   if (!currentUser || !cloudReady) return;
   if (_cloudSaving) { _cloudSaveAgain = true; return; }
   _cloudSaving = true;
+  const seqAtStart = _dirtySeq;
   try {
     const ref = userDocRef();
     let writeId = null, merged = false;
@@ -664,6 +696,7 @@ async function backgroundCloudSave() {
       for (let i = parts.length; i < prevParts; i++) tx.delete(cloudPartRef(i)); // 前より少なくなった分を消す
     });
     _lastSeenWriteId = writeId;
+    flushLocalWrite(); markCloudSeen(writeId, seqAtStart === _dirtySeq); // ★【0.04.81】
     if (merged) refreshVisibleViews(true);
     _saveNetFails = 0;
     setSyncStatus('success', '✅ 保存完了');
@@ -858,6 +891,7 @@ function startCloudListener() {
     if (r.writeId && (r.writeId === _lastSeenWriteId || _myWriteIds.includes(r.writeId))) return; // 読み直したら自分の書いたものだった
     _lastSeenWriteId = r.writeId || raw.writeId || null;
     applyCloudState(r);
+    markCloudSeen(_lastSeenWriteId, !_localDirty); // ★【0.04.81】
   }, err => { console.warn('クラウド監視エラー:', err); cloudReady = false; cloudUnsubscribe = null; });
 }
 function stopCloudListener() {
@@ -985,6 +1019,7 @@ function resolveAccountSwitch() {
       db = []; categories = ['未分類']; categoryTree = {}; subscribedDocs = []; ownedDocs = [];
       deletedCards = []; deletedCardsAt = {}; deletedCats = []; catStamps = {}; docStamps = {}; structAt = 0; catSubjects = {}; catSkip = {}; studyPlan = null; studyDays = {}; drillProgress = {}; quizOrderPos = {}; ttsDict = {}; drillQa = {}; calEvents = {}; cardProg = {}; gameDays = {}; gameShop = {};
       sharedDocPermissions = {};
+      writeSeenMark(null); _localDirty = true; // ★【0.04.81】取り込んだ版の記録も消す（次はクラウドから全部読む）
       _structHash = structFingerprint(); writeLocal();
     } else {
       // 統合は、クラウドのデータを読んでから行う（同期が成功するまでは「前のアカウントのデータ」のまま）
@@ -1091,8 +1126,14 @@ async function syncToCloud(isSilent = false) {
     cloudReady = true;
     const merging = _accountMergePending;
     const mergeInfo = { cards: db.length, cloudCards: 0 };
-    if (snap.exists) {
-      let r = await readCloudDocFull(snap.data() || {}); // ★【0.04.64】分けて置いたデータも
+    const raw0 = snap.exists ? (snap.data() || {}) : null, seen = readSeenMark();
+    // ★【0.04.81】クラウドがこの端末の取り込んだ版のままなら、全部を読み直さない（手元で変えていれば書き込むだけ）
+    const upToDate = raw0 && !merging && !_localLoadFailed && raw0.writeId && seen && seen.uid === currentUser.uid && seen.w === raw0.writeId && (!seen.c || seen.n === db.length);
+    if (upToDate) {
+      _lastSeenWriteId = raw0.writeId;
+      if (_localDirty) backgroundCloudSave();
+    } else if (snap.exists) {
+      let r = await readCloudDocFull(raw0); // ★【0.04.64】分けて置いたデータも
       _lastSeenWriteId = r.writeId || null;
       if (merging) { mergeInfo.cloudCards = (r.db || []).length; r = prepareAccountMerge(r); }
       applyCloudState(r, { forcePush: true });

@@ -174,9 +174,13 @@ async function syncSubscriptionsRun() {
   
   let changed = false;
   const needPush = [];
-  for (let docId of [...subscribedDocs]) {
+  // ★【0.04.81】共有カテゴリーは1つずつ順に読んでいて、たくさん購読していると遅かった。はじめに全部いっしょに読みはじめる
+  const ids = [...subscribedDocs];
+  const pre = new Map(ids.map(id => [id, withTimeout(firestore.collection("susuru_anki_shared").doc(id).get(), 20000, '共有カテゴリーの読み込み')])); // ★【0.04.61】
+  pre.forEach(p => p.catch(() => {}));
+  for (let docId of ids) {
     try {
-      const snap = await withTimeout(firestore.collection("susuru_anki_shared").doc(docId).get(), 20000, '共有カテゴリーの読み込み'); // ★【0.04.61】
+      const snap = await pre.get(docId);
       if (!snap.exists) {
         // ★【0.03.02】公開が停止・削除されたドキュメント：手元のカードは普通のカードとして残す
         detachSharedDoc(docId); changed = true; continue;
