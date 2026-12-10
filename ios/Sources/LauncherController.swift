@@ -190,8 +190,12 @@ final class AppBar: UIView {
         let spacer = UIView()
         spacer.setContentHuggingPriority(.defaultLow, for: .horizontal)
         stack.addArrangedSubview(spacer)
+        // ★【0.04.86】アプリが4つになったので、iPhone（横幅がせまい）では絵文字だけ
+        let wide = traitCollection.horizontalSizeClass == .regular
         for a in MiniApp.allCases where a != current {
-            stack.addArrangedSubview(button("\(a.emoji) \(a.title)", symbol: nil, color: UIColor(white: 0.92, alpha: 1), bold: false, filled: true) { [weak self] in self?.onPick?(a) })
+            let b = button(wide ? "\(a.emoji) \(a.title)" : a.emoji, symbol: nil, color: UIColor(white: 0.92, alpha: 1), bold: false, filled: true) { [weak self] in self?.onPick?(a) }
+            b.accessibilityLabel = a.title
+            stack.addArrangedSubview(b)
         }
     }
 }

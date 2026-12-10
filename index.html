@@ -849,14 +849,14 @@ body.in-quiz .screen { padding-bottom: calc(30px + env(safe-area-inset-bottom));
     <button class="nav-item" id="navStats" onclick="openPage('pgStats')"><i>📊</i>実績・学習状況</button>
     <button class="nav-item" id="navBackup" onclick="openPage('pgBackup')"><i>⚙️</i>管理・設定</button>
     <div style="height:1px; background:var(--border); margin:10px 24px;"></div>
-    <button class="nav-item" onclick="location.href='study/'"><i>⏱</i>すする学習（音声・タイマー）</button>
+    <button class="nav-item" onclick="openStudy()"><i>⏱</i>すする学習（音声・タイマー）</button>
     <button class="nav-item" onclick="openPage('pgTutorial')"><i>📖</i>使い方ガイド</button>
     <button class="nav-item" onclick="openPage('pgUpdates'); loadUpdates();"><i>📢</i>お知らせ</button>
   </nav>
 
   <div id="pgHome" class="screen active">
     <!-- ★【0.03.49】ホームを整理：見出しの横にガイド・お知らせ → お知らせバナー → 学習状況 → 今週のプラン（短く）→ クイズ -->
-    <div class="page-head"><h2>🏠 ホーム</h2><div class="page-head-btns"><button class="chip" onclick="openCalendar()">📅 予定</button><button class="chip" onclick="location.href='study/'">⏱ 学習</button><button class="chip" onclick="openPage('pgTutorial')">📖 ガイド</button><button class="chip" onclick="openPage('pgUpdates'); loadUpdates();">📢 お知らせ</button></div></div>
+    <div class="page-head"><h2>🏠 ホーム</h2><div class="page-head-btns"><button class="chip" onclick="openCalendar()">📅 予定</button><button class="chip" onclick="openStudy()">⏱ 学習</button><button class="chip" onclick="openPage('pgTutorial')">📖 ガイド</button><button class="chip" onclick="openPage('pgUpdates'); loadUpdates();">📢 お知らせ</button></div></div>
 
     <!-- ★【0.03.00】新しいお知らせのバナー（未読のときだけ表示） -->
     <div id="releaseBanner" class="release-banner" style="display:none;" onclick="openReleaseNotesFromBanner()">
