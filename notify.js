@@ -299,6 +299,21 @@ function onNotifyPrefChange() {
   renderNotifySettings();
 }
 
+// ★【0.04.80】SideStore のソース（sidestore.json）を足すボタン。足しておくと、新しい .ipa が出たときに SideStore に「更新」が出る
+function sideStoreSourceURL() { return 'https://susuruchachi.github.io/-anki0.02.03.000-0-c/sidestore.json'; }
+function sideStoreSourceHTML() {
+  const u = sideStoreSourceURL();
+  return `<div class="hint-small" style="margin-top:6px;">📦 SideStore のソース：足しておくと、新しいアプリが出たときに SideStore の「My Apps」に「更新」が出て、ボタン1つで入れ替えられます（足すのははじめの1回だけ）</div>`
+    + `<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:4px;"><a class="btn btn-secondary" href="sidestore://source?url=${encodeURIComponent(u)}">📦 SideStore にソースを足す</a>`
+    + `<button class="btn btn-secondary" onclick="copySideStoreSource()">📋 ソースの URL をコピー</button></div>`
+    + `<div class="hint-small" style="margin-top:4px;">ボタンで開かないときは、URL をコピーして SideStore の「Sources」→「＋」に貼ってください：<br><code style="word-break:break-all;">${escapeHtml(u)}</code></div>`;
+}
+async function copySideStoreSource() {
+  const u = sideStoreSourceURL();
+  try { await navigator.clipboard.writeText(u); alert('📋 ソースの URL をコピーしました。SideStore の「Sources」→「＋」に貼ってください'); }
+  catch (e) { alert('⚠️ コピーできませんでした。下の URL を長押ししてコピーしてください\n' + u); }
+}
+
 function renderNotifySettings() {
   const box = document.getElementById('notifySettings');
   if (!box) return;
@@ -315,9 +330,9 @@ function renderNotifySettings() {
   const ipaV = typeof IOS_APP_VERSION !== 'undefined' ? IOS_APP_VERSION : '0.00.00', ipaOk = ipaV !== '0.00.00';
   if (typeof isIOSApp === 'function' && isIOSApp()) {
     const cur = iosAppVersion(), newer = ipaOk && cur && typeof appVersionCode === 'function' && appVersionCode(ipaV) > appVersionCode(cur);
-    installHTML += `<div class="hint-small" style="margin-top:6px;">🍎 iOS アプリ ${escapeHtml(cur || '')}${newer ? `　<b>新しいアプリ（${escapeHtml(ipaV)}）があります</b>：<a href="apk/susuruanki-ios.ipa?v=${escapeHtml(ipaV)}" download>.ipa をダウンロード</a> して SideStore で入れ直してください（データはそのまま）` : ''}</div>`;
+    installHTML += `<div class="hint-small" style="margin-top:6px;">🍎 iOS アプリ ${escapeHtml(cur || '')}${newer ? `　<b>新しいアプリ（${escapeHtml(ipaV)}）があります</b>：SideStore の「My Apps」の「更新」から入れ直してください（データはそのまま。ソースを足していないときは、<a href="apk/susuruanki-ios.ipa?v=${escapeHtml(ipaV)}" download>.ipa をダウンロード</a> して SideStore で）` : ''}</div>` + sideStoreSourceHTML();
   } else if (isIOSDevice() && ipaOk && typeof ADMIN_UID !== 'undefined' && currentUser && currentUser.uid === ADMIN_UID) { // 管理者（自分）だけ
-    installHTML += `<details style="margin-top:8px;"><summary class="hint-small" style="cursor:pointer;">🍎 iOS アプリ（${escapeHtml(ipaV)}・SideStore で入れる自分用）</summary><div class="hint-small" style="margin-top:4px;">アラーム（連続記録・予定）が使えるアプリです。SideStore を入れた iPad で、<a href="apk/susuruanki-ios.ipa?v=${escapeHtml(ipaV)}" download>.ipa をダウンロード</a> →「ファイル」で開いて SideStore で入れます。アプリの中では、メールアドレスでログインします（Google のログインはできません）。データは同じアカウントで同期します。</div></details>`;
+    installHTML += `<details style="margin-top:8px;"><summary class="hint-small" style="cursor:pointer;">🍎 iOS アプリ（${escapeHtml(ipaV)}・SideStore で入れる自分用）</summary><div class="hint-small" style="margin-top:4px;">アラーム（連続記録・予定）が使えるアプリです。SideStore を入れた iPad で、<a href="apk/susuruanki-ios.ipa?v=${escapeHtml(ipaV)}" download>.ipa をダウンロード</a> →「ファイル」で開いて SideStore で入れます。アプリの中では、メールアドレスでログインします（Google のログインはできません）。データは同じアカウントで同期します。</div>${sideStoreSourceHTML()}</details>`;
   }
   let permHTML;
   if (perm === 'granted') permHTML = '<div class="hint-small" style="color:var(--success);">✅ 通知は許可されています</div>';

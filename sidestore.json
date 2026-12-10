@@ -1,0 +1,44 @@
+{
+  "name": "すするアプリ",
+  "identifier": "io.github.susuruchachi.source",
+  "subtitle": "すするanki・航海日誌・すする帳簿",
+  "description": "すするanki・航海日誌・すする帳簿を1つにまとめた iOS アプリ「すするアプリ」の配布元です。",
+  "iconURL": "https://susuruchachi.github.io/-anki0.02.03.000-0-c/icons/icon-512.png",
+  "website": "https://susuruchachi.github.io/-anki0.02.03.000-0-c/",
+  "tintColor": "#F08A24",
+  "apps": [
+    {
+      "name": "すするアプリ",
+      "bundleIdentifier": "io.github.susuruchachi.susuruanki",
+      "developerName": "susuruchachi",
+      "subtitle": "すするanki・航海日誌・すする帳簿",
+      "localizedDescription": "すするanki・航海日誌・すする帳簿を1つのアプリで使えるランチャーです。アラーム・ウィジェット・アップデートのお知らせが使えます。中身はウェブ版なので、ふだんの更新はアプリを入れ直さなくても届きます。",
+      "iconURL": "https://susuruchachi.github.io/-anki0.02.03.000-0-c/icons/icon-512.png",
+      "tintColor": "#F08A24",
+      "category": "utilities",
+      "versions": [
+        {
+          "version": "0.04.77",
+          "buildVersion": "4077",
+          "date": "2026-12-03",
+          "localizedDescription": "すするアプリ v0.04.77。くわしい変更は、すするanki の 📢 お知らせを見てください。",
+          "downloadURL": "https://susuruchachi.github.io/-anki0.02.03.000-0-c/apk/susuruanki-ios.ipa?v=0.04.77",
+          "size": 512409,
+          "minOSVersion": "26.0"
+        }
+      ],
+      "appPermissions": {
+        "entitlements": [
+          "com.apple.security.application-groups"
+        ],
+        "privacy": {
+          "NSAlarmKitUsageDescription": "すするanki の連続記録が途切れそうなときや、予定の前にアラームを鳴らします",
+          "NSCameraUsageDescription": "問題の写真を読み取るときに使います",
+          "NSMicrophoneUsageDescription": "声で答えるときに使います",
+          "NSPhotoLibraryUsageDescription": "問題の画像を選ぶときに使います"
+        }
+      }
+    }
+  ],
+  "news": []
+}
