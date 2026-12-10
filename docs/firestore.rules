@@ -251,6 +251,19 @@ service cloud.firestore {
       allow read, write: if isAuthenticated() && uid() == userId;
     }
 
+    // 📖 すする学習（study/。★0.04.83）。本人だけ。共有・公開はしない
+    //   susuru_study/{uid}                     … 設定
+    //   susuru_study/{uid}/logs/{YYYY-MM}      … 学習の記録（items.{id}）
+    //   susuru_study/{uid}/audio/{id}          … 音声の一覧（名前・長さ・しおり）
+    //   susuru_study/{uid}/audio/{id}/chunks/{i} … 音声の中身（700KB ずつ）
+    //   susuru_study/{uid}/live/timer          … いまのタイマー（ほかの端末・AIY スピーカーとそろえる。docs/study-aiy-sync.md）
+    match /susuru_study/{userId} {
+      allow read, write: if isAuthenticated() && uid() == userId;
+      match /{rest=**} {
+        allow read, write: if isAuthenticated() && uid() == userId;
+      }
+    }
+
     // ここに書いていないコレクションは、読み書きできない
   }
 }

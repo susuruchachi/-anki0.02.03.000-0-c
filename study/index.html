@@ -1,0 +1,120 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>すする学習</title>
+<meta name="theme-color" content="#080c14">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="すする学習">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="../icons/apple-touch-icon.png">
+<link rel="icon" type="image/png" sizes="48x48" href="../icons/favicon-48.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <a href="../" class="back" title="すするankiへ">📚</a>
+  <h1>すする学習 <small id="ver"></small></h1>
+  <div id="loginState" class="login"></div>
+</header>
+
+<main>
+  <!-- ⏱ 計測 -->
+  <section class="tab" id="tab-timer">
+    <div class="seg" id="tModes">
+      <button data-mode="stopwatch">⏱ ストップウォッチ</button>
+      <button data-mode="timer">⏲ タイマー</button>
+      <button data-mode="pomodoro">🍅 ポモドーロ</button>
+    </div>
+    <label class="subject">科目 <select id="tSubject"></select></label>
+    <div class="ring" id="tRing"><div class="clock idle" id="tClock">00:00</div></div>
+    <p class="pomo-info" id="tPomoInfo" hidden></p>
+    <div id="tTimerOpts" class="timer-opts" hidden>
+      <input type="number" id="tMinutes" min="1" value="30"> 分
+      <span id="tPresets"><button data-min="5">5</button><button data-min="15">15</button><button data-min="30">30</button><button data-min="45">45</button><button data-min="60">60</button><button data-min="90">90</button></span>
+    </div>
+    <div class="ctrl">
+      <button class="primary big" id="tStart">▶ はじめる</button>
+      <button class="primary big" id="tPause" hidden>⏸ 一時停止</button>
+      <button class="primary big" id="tResume" hidden>▶ つづける</button>
+      <button class="big" id="tStop" hidden>⏹ 終わって記録</button>
+      <button class="primary big" id="tDone" hidden>OK</button>
+    </div>
+    <div id="tAnki" class="anki-box" hidden>
+      <p>🎉 1セット終わりました！<br>すするankiで、週間プランの続きをしよう。</p>
+      <button class="primary big" id="tAnkiGo">🧠 すするankiで週間プランの続き</button>
+      <button class="big" id="tAnkiDone">やらずに長い休けいへ</button>
+    </div>
+    <div class="ctrl sub">
+      <button id="tSkip" hidden>⏭ 次へ</button>
+      <button id="tReset" hidden>✕ 記録せずにやめる</button>
+    </div>
+    <p class="live" id="liveBadge"></p>
+  </section>
+
+  <!-- 🎧 音声 -->
+  <section class="tab" id="tab-audio" hidden>
+    <div class="toolbar">
+      <label class="primary btn">＋ 音声を追加<input type="file" id="audioFile" accept="audio/*,.mp3,.m4a,.aac,.wav,.ogg,.opus,.flac,.mp4" multiple hidden></label>
+      <input id="audioFolderNew" placeholder="入れるフォルダ（例：英検2級）">
+    </div>
+    <input id="audioSearch" class="search" placeholder="🔍 名前・フォルダで探す">
+    <p class="muted small">🔒 音声は共有・公開されません。この端末の中だけに置き、「☁️ アカウントに上げる」を選んだものだけ、自分のアカウントの中（自分しか読めない場所）に置きます。</p>
+    <div id="audioList"></div>
+  </section>
+
+  <!-- 📒 記録 -->
+  <section class="tab" id="tab-records" hidden>
+    <div class="seg" id="rRange"><button data-r="day">今日</button><button data-r="week">今週</button><button data-r="month">今月</button><button data-r="all">全部</button></div>
+    <div id="rSummary"></div>
+    <div class="toolbar">
+      <button id="rAdd">✍️ 手で足す</button>
+      <button id="rExportJson">📤 JSON</button>
+      <button id="rExportCsv">📤 CSV</button>
+      <label class="btn">📥 取り込む<input type="file" id="rImport" accept=".json,.csv,application/json,text/csv" hidden></label>
+    </div>
+    <div id="rList"></div>
+  </section>
+
+  <!-- ⚙️ 設定 -->
+  <section class="tab" id="tab-settings" hidden><div id="settingsBox"></div></section>
+</main>
+
+<!-- 再生中の音声 -->
+<div id="player" hidden>
+  <div class="p-top"><span id="pTitle" class="p-title"></span><button id="pClose" title="閉じる">✕</button></div>
+  <input type="range" id="pSeek" min="0" max="1000" value="0">
+  <div class="p-row">
+    <span id="pTime" class="p-time"></span>
+    <button id="pBack">⟲</button><button id="pPlay" class="p-play">▶</button><button id="pFwd">⟳</button>
+    <select id="pRate"><option value="0.5">0.5×</option><option value="0.75">0.75×</option><option value="0.9">0.9×</option><option value="1">1×</option><option value="1.1">1.1×</option><option value="1.25">1.25×</option><option value="1.5">1.5×</option><option value="1.75">1.75×</option><option value="2">2×</option></select>
+  </div>
+  <div class="p-row"><button id="pAB">A-B</button><button id="pMark">🔖 しおり</button></div>
+  <div id="pMarks" class="chips"></div>
+</div>
+<audio id="audioEl" preload="auto"></audio>
+
+<nav id="nav">
+  <button data-tab="timer">⏱<span>計測</span></button>
+  <button data-tab="audio">🎧<span>音声</span></button>
+  <button data-tab="records">📒<span>記録</span></button>
+  <button data-tab="settings">⚙️<span>設定</span></button>
+</nav>
+
+<div id="progress" hidden><span id="progressLabel"></span><div class="pbar"><i id="progressBar"></i></div></div>
+<div id="sheet" hidden></div>
+<div id="dialog" hidden></div>
+<div id="toast"></div>
+
+<script src="https://www.gstatic.com/firebasejs/10.8.0/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.8.0/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore-compat.js"></script>
+<script src="js/core.js"></script>
+<script src="js/audio.js"></script>
+<script src="js/timer.js"></script>
+<script src="js/records.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>

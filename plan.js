@@ -203,14 +203,32 @@ function planHandleTaskParam(url) {
   let v = null;
   try { v = new URL(url || location.href).searchParams.get('plantask'); } catch (e) {}
   if (!v) return false;
-  const [id, key] = v.split(':');
+  let [id, key] = v.split(':');
+  let fromStudy = false; try { fromStudy = new URL(url || location.href).searchParams.get('from') === 'study'; } catch (e) {}
   try { history.replaceState(null, '', location.pathname); } catch (e) {}
   try { localStorage.setItem('susuru_anki_plan_autoopen', String(Date.now())); } catch (e) {} // このあと自動で開くのはやめる
+  if (fromStudy) planShowBackToStudy();
+  // ★【0.04.83】すする学習（study/）のポモドーロで1セット終わったとき：?plantask=next → 残っている課題の最初（今週の週間プランの続き）
+  if (v === 'next') {
+    let t = null;
+    for (const p of planList()) { planUse(p); t = planTasks().find(x => !x.done && !x.upcoming && !x.locked && !x.optional); if (t) break; }
+    if (!t) { if (typeof showAppToast === 'function') showAppToast('🎉 今週の週間プランは、もう全部終わっています'); return false; }
+    id = t.planId; key = t.key;
+    if (typeof showAppToast === 'function') showAppToast(`📅 週間プランの続き「${t.title.replace(/^\S+\s/, '')}」`);
+  }
   const ok = planStartTask(id, key);
   if (!ok && typeof showAppToast === 'function') showAppToast('📅 その課題はもう終わっているか、見つかりませんでした');
   return ok;
 }
 if ('serviceWorker' in navigator) navigator.serviceWorker.addEventListener('message', e => { if (e.data && e.data.type === 'open-url') planHandleTaskParam(e.data.url); });
+// ★【0.04.83】すする学習から来たときは、右下に「すする学習に戻る」ボタン（ポモドーロの続きへ）
+function planShowBackToStudy() {
+  if (document.getElementById('backToStudy')) return;
+  const b = document.createElement('a');
+  b.id = 'backToStudy'; b.href = 'study/'; b.textContent = '⏱ すする学習に戻る';
+  b.style.cssText = 'position:fixed;right:12px;bottom:calc(76px + env(safe-area-inset-bottom));z-index:9999;background:var(--primary);color:#fff;padding:10px 14px;border-radius:999px;font-weight:700;text-decoration:none;box-shadow:0 4px 14px rgba(0,0,0,.35);font-size:14px;';
+  document.body.appendChild(b);
+}
 // ★【0.03.63】again：合格・終わった課題をもう一度（チャンツは全部、復習で対象が無ければその範囲の単語を全部）
 function planStartQuizFor(key, id, again) {
   if (id && !planUse(planById(id))) return;
