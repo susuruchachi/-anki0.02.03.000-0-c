@@ -67,6 +67,7 @@
 
   <!-- 📅 予定 -->
   <section class="tab" id="tab-plan" hidden>
+    <button class="coach-open" id="coachOpen">💬 計画の相談<small>いまの記録・予定・すするanki・テストを見て、一緒に計画を立てます</small></button>
     <div class="toolbar"><button id="plAddSlot">📅 予定を足す</button><button id="plAddGoal">🎯 目標を足す</button></div>
     <h3 class="h">🎯 今日の目標</h3><div id="plToday"></div>
     <h3 class="h">📅 今日の予定</h3><div id="plSlots"></div>
@@ -114,6 +115,15 @@
   <button data-tab="settings">⚙️<span>設定</span></button>
 </nav>
 
+<!-- 💬 計画の相談 -->
+<div id="coach" hidden>
+  <div class="coach-head"><b>💬 計画の相談</b><button id="coachClear" title="記録を消す">🗑️</button><button id="coachClose">✕</button></div>
+  <p id="coachNoKey" class="muted small" hidden>⚠️ AI のキーがありません。<a class="link" href="../?page=pgBackup">すするankiの設定</a>の「🤖 AI」でキーを入れると使えます（家族のキーも使えます）。</p>
+  <div id="coachLog"></div>
+  <div id="coachQuick" class="chips"><button class="chip" data-q="今週の計画を立てて">今週の計画</button><button class="chip" data-q="次のテストまでの計画を立てて">テストまでの計画</button><button class="chip" data-q="最近の勉強のしかたをふり返って、よくするところを教えて">ふり返り</button><button class="chip" data-q="今日はこのあと何をするといい？">今日このあと</button></div>
+  <div class="coach-input"><textarea id="coachInput" rows="2" placeholder="相談したいこと"></textarea><button class="primary" id="coachSend">送る</button></div>
+</div>
+
 <div id="progress" hidden><span id="progressLabel"></span><div class="pbar"><i id="progressBar"></i></div></div>
 <div id="sheet" hidden></div>
 <div id="dialog" hidden></div>
@@ -127,6 +137,7 @@
 <script src="js/timer.js"></script>
 <script src="js/records.js"></script>
 <script src="js/plan.js"></script>
+<script src="js/coach.js"></script>
 <script src="js/app.js"></script>
 </body>
 </html>
