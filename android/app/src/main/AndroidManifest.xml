@@ -25,6 +25,8 @@
         <package android:name="io.github.susuruchachi.susuruanki" />
         <package android:name="io.github.susuruchachi.koukainisshi" />
         <package android:name="io.github.susuruchachi.kashikari" />
+        <!-- ★【0.04.88】すする学習のアプリが入っていれば、そちらで開く（openStudyApp） -->
+        <package android:name="io.github.susuruchachi.susurustudy" />
     </queries>
 
     <application

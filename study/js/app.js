@@ -49,12 +49,13 @@ const Settings = {
       </section>
       <section><h3>🔗 ほかの端末とそろえる</h3>
         <label class="check"><input type="checkbox" data-k="liveSync" ${s.liveSync ? 'checked' : ''}> タイマー・ストップウォッチを、同じアカウントのほかの端末とそろえる</label>
-        <p class="muted small">${S.user ? 'ログイン中：' + esc(S.user.displayName || S.user.email || '') : 'すするankiでログインすると使えます。'}</p>
+        <p class="muted small">${S.user ? 'ログイン中：' + esc(S.user.displayName || S.user.email || '') : (window.InApp && InApp.on ? 'ログインすると使えます（下の「📲 アプリ」から）。' : 'すするankiでログインすると使えます。')}</p>
         <div class="admin-only"><h4>🔊 AIY スピーカー</h4>
           <p class="muted small">スピーカーは、このタイマーと同じ文書（susuru_study/${S.user ? esc(S.user.uid) : '{uid}'}/live/timer）を見て、同じ時計を出したり、声で始める・止めることができます。スピーカー側の作り方は、リポジトリの docs/study-aiy-sync.md にあります。</p>
           <p class="muted small">いまの状態：<code id="liveDump"></code></p>
         </div>
       </section>
+      ${window.InApp && InApp.on ? InApp.settingsHtml() : ''}
       <section><h3>ℹ️ この アプリ</h3><p class="muted small">すする学習 v${STUDY_VERSION}。音声は共有・公開されません（この端末の中、または自分のアカウントの中だけ）。</p></section>`;
     $$('[data-k]', box).forEach(el => el.onchange = () => {
       const path = el.dataset.k.split('.'); let o = Store.settings; while (path.length > 1) o = o[path.shift()];
@@ -65,6 +66,7 @@ const Settings = {
     });
     $$('[data-del]', box).forEach(b => b.onclick = () => { if (s.subjects.length <= 1) return; s.subjects.splice(Number(b.dataset.del), 1); Store.saveSettings(); Timer.renderSubjects(); });
     $('#subAdd').onclick = () => { const n = (prompt('科目の名前') || '').trim(); if (n && !s.subjects.includes(n)) { s.subjects.push(n); Store.saveSettings(); Timer.renderSubjects(); } };
+    if (window.InApp && InApp.on) InApp.bindSettings(box);
     const dump = $('#liveDump'); if (dump) { const st = Timer.state; dump.textContent = `${st.mode}/${st.status}/${st.phase} rev${st.rev} by ${st.by || '-'}`; }
   },
 };
