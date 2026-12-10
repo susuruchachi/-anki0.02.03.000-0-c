@@ -5,7 +5,7 @@
 //  ・ログインしていない・「そろえる」をオフにしたときは、この端末の localStorage だけで動く
 //  ・時間は「経過0にあたるサーバーの時刻（anchor）」で持つ。1秒ごとに書き込まないので、何台で見ても文書の書き込みは操作したときだけ
 // ================================================================
-const IDLE = () => ({ v: 1, runId: '', mode: 'stopwatch', status: 'idle', subject: '', anchor: 0, elapsed: 0, duration: 0, phase: 'work', round: 1, pomo: null, segStart: 0, rev: 0, by: '' });
+const IDLE = () => ({ v: 1, runId: '', mode: 'stopwatch', status: 'idle', subject: '', memo: '', anchor: 0, elapsed: 0, duration: 0, phase: 'work', round: 1, pomo: null, segStart: 0, rev: 0, by: '' });
 
 const Timer = {
   state: lsGet('study_timer', IDLE()),
@@ -80,7 +80,7 @@ const Timer = {
     return this.apply(st => {
       if (st.status === 'running') return null;
       return Object.assign(IDLE(), {
-        runId: uid8(), mode, status: 'running', subject, anchor: now, elapsed: 0, segStart: now,
+        runId: uid8(), mode, status: 'running', subject, memo: $('#tMemo').value.trim(), anchor: now, elapsed: 0, segStart: now,
         duration: mode === 'timer' ? Math.round((Number($('#tMinutes').value) || set.timerMin) * 60000) : mode === 'pomodoro' ? pomo.work * 60000 : 0,
         phase: 'work', round: 1, pomo: mode === 'pomodoro' ? pomo : null,
       });
@@ -97,7 +97,8 @@ const Timer = {
       rec = (save && st.phase === 'work' && el >= 60000) ? sessionOf(st, el, now) : null;
       return Object.assign(IDLE(), { mode: st.mode, subject: st.subject });
     });
-    if (rec) { Store.upsert(rec); toast(`📒 ${rec.subject || '学習'} ${fmtDur(rec.ms)} を記録しました`); }
+    if (rec) { Store.upsert(rec); askWhatDid(rec); }
+    $('#tMemo').value = '';
   },
   // ポモドーロ：セットのあとの すするanki。押すと計りはじめて、すするanki の「週間プランの続き」を開く
   async ankiGo() {
@@ -128,14 +129,14 @@ const Timer = {
           return Object.assign(st, { phase: long ? 'long' : 'short', status: 'running', anchor: now, elapsed: 0, segStart: now, duration: (long ? p.long : p.short) * 60000 });
         }
         if (st.phase === 'anki') {
-          if (el >= 60000) rec = { id: `t_${st.runId}_${st.round}_anki`, start: st.segStart || (now - el), end: now, ms: Math.round(el), kind: 'anki', subject: 'すするanki', note: `📅 週間プラン（${Math.ceil(st.round / (p.rounds || 4))}セット目のあと）` };
+          if (el >= 60000) rec = { id: `t_${st.runId}_${st.round}_anki`, start: st.segStart || (now - el), end: now, ms: Math.round(el), kind: 'anki', subject: 'すするanki', tag: `📅 週間プラン（${Math.ceil(st.round / (p.rounds || 4))}セット目のあと）`, note: '' };
           return Object.assign(st, { phase: 'long', status: 'running', anchor: now, elapsed: 0, segStart: now, duration: p.long * 60000 });
         }
         // 休みが終わったら、次の集中は「始める」を押してから
         return Object.assign(st, { phase: 'work', round: st.round + 1, status: 'paused', anchor: 0, elapsed: 0, segStart: 0, duration: p.work * 60000 });
       });
     } finally { this.finishing = false; }
-    if (rec) Store.upsert(rec);
+    if (rec) { Store.upsert(rec); if (rec.kind !== 'anki') askWhatDid(rec); }
     if (snap0 && !skip) { chime(); toast(snap0.mode !== 'pomodoro' ? '⏰ 時間です' : snap0.phase === 'work' ? (this.state.phase === 'anki' ? '🎉 1セット終わり！すするankiの週間プランの続きをしよう' : '🍅 おつかれさま！休けいです') : '🍅 休けいおわり。次の集中をはじめよう', 5000); }
     if (snap0 && skip && snap0.phase === 'anki' && rec) toast(`📒 すするanki ${fmtDur(rec.ms)} を記録しました`);
   },
@@ -155,6 +156,8 @@ const Timer = {
     $('#tStop').onclick = () => this.stop(true);
     $('#tReset').onclick = () => { if (confirm('記録に入れずにやめますか？')) this.stop(false); };
     $('#tSkip').onclick = () => this.skipPhase();
+    // 何をする？：計っている途中でも書きかえられる（ほかの端末にもそろえる）
+    $('#tMemo').onchange = () => { const v = $('#tMemo').value.trim(); if (this.state.status !== 'idle' && this.state.status !== 'done') this.apply(st => st.status === 'idle' || st.memo === v ? null : Object.assign(st, { memo: v })); };
     $('#tAnkiGo').onclick = () => this.ankiGo();
     $('#tAnkiDone').onclick = () => this.finishPhase(true);
     $('#tDone').onclick = () => this.apply(st => st.status === 'done' ? Object.assign(IDLE(), { mode: st.mode, subject: st.subject }) : null);
@@ -181,6 +184,8 @@ const Timer = {
     $('#tPomoInfo').hidden = mode !== 'pomodoro';
     $('#tSubject').disabled = st.status !== 'idle' && st.status !== 'done';
     if (st.subject && st.status !== 'idle') $('#tSubject').value = st.subject;
+    if (st.status !== 'idle' && document.activeElement !== $('#tMemo')) $('#tMemo').value = st.memo || '';
+    $('#tMemoList').innerHTML = recentNotes($('#tSubject').value).map(n => `<option value="${esc(n)}">`).join('');
     const show = (id, on) => { $(id).hidden = !on; };
     show('#tStart', st.status === 'idle');
     const anki = st.mode === 'pomodoro' && st.phase === 'anki';
@@ -215,7 +220,7 @@ const Timer = {
 
 function sessionOf(st, el, now) {
   const kind = st.mode;
-  return { id: `t_${st.runId}_${st.round || 1}`, start: st.segStart || (now - el), end: now, ms: Math.round(el), kind, subject: st.subject || '', note: kind === 'pomodoro' ? `🍅 ${st.round}回目` : '' };
+  return { id: `t_${st.runId}_${st.round || 1}`, start: st.segStart || (now - el), end: now, ms: Math.round(el), kind, subject: st.subject || '', tag: kind === 'pomodoro' ? `🍅 ${st.round}回目` : '', note: st.memo || '' };
 }
 
 let _ac = null;
@@ -236,4 +241,30 @@ function openAnkiPlan() {
   const u = '../?plantask=next&from=study';
   if (window.StudyApp && StudyApp.openAnkiPlan) { try { StudyApp.openAnkiPlan(); return; } catch (e) {} } // iOS の「すするアプリ」の中：すするanki のタイルに切りかえる
   location.href = u;
+}
+
+// その科目で最近書いた「何をした」（新しい順・重ならないように）
+function recentNotes(subject, n = 8) {
+  const out = [];
+  Store.list().forEach(x => { if ((!subject || x.subject === subject) && x.note && !out.includes(x.note) && out.length < n) out.push(x.note); });
+  return out;
+}
+// 記録したあと：「何をしましたか？」（あとで「記録」の ⋯ からも書ける）
+function askWhatDid(rec) {
+  const w = $('#dialog');
+  if (!w.hidden) { toast(`📒 ${rec.subject || '学習'} ${fmtDur(rec.ms)} を記録しました`); return; } // ほかの入力中はじゃましない
+  const chips = recentNotes(rec.subject).filter(n => n !== rec.note);
+  w.innerHTML = `<div class="dialog-box"><h3>📒 記録しました</h3>
+    <p class="muted small">${esc(rec.subject || '学習')} ${fmtDur(rec.ms)}${rec.tag ? '・' + esc(rec.tag) : ''}</p>
+    <label>何をしましたか？<textarea id="wdText" rows="3" placeholder="例：英単語 p.30〜45、過去問の大問2">${esc(rec.note || '')}</textarea></label>
+    ${chips.length ? `<div class="chips">${chips.map(n => `<button class="chip" data-n="${esc(n)}">${esc(n)}</button>`).join('')}</div>` : ''}
+    <div class="btns"><button id="wdLater">あとで</button><button class="primary" id="wdSave">保存</button></div></div>`;
+  w.hidden = false;
+  $$('#dialog [data-n]').forEach(b => b.onclick = () => { $('#wdText').value = b.dataset.n; });
+  $('#wdLater').onclick = () => { w.hidden = true; };
+  $('#wdSave').onclick = () => {
+    const cur = Store.sessions[rec.id] || rec;
+    Store.upsert(Object.assign({}, cur, { note: $('#wdText').value.trim() }));
+    w.hidden = true; toast('📒 保存しました');
+  };
 }

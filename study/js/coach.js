@@ -57,6 +57,7 @@ const Coach = {
     const slots = Plans.list('slot').filter(p => p.repeat || p.date >= today).map(p => `${p.repeat ? '毎週' + (p.days || []).map(x => DOW[x]).join('') : p.date} ${p.start || ''} ${p.subject} ${p.minutes}分${p.note ? '（' + p.note + '）' : ''}`);
     const a = lsGet('susuru_anki_for_study', null);
     const anki = a ? (a.plans || []).flatMap(p => (p.tasks || []).map(t => `${t.title}：${t.done ? '終わり' : t.sub}`)) : [];
+    const notes = Store.list().filter(x => x.note && x.start > Date.now() - 14 * 86400000).slice(0, 15).map(x => dayStr(x.start).slice(5) + ' ' + (x.subject || '') + '：' + x.note);
     const rv = lsGet('study_reviews', {}); const rvs = Object.entries(rv).sort().slice(-2).map(([k, v]) => `${k}の週：${v.text}`);
     return `今日：${today}（${DOW[new Date().getDay()]}）${new Date().getHours()}時
 科目：${s.subjects.join('・')}
@@ -67,7 +68,7 @@ const Coach = {
 ${days.join('\n')}
 すするanki（暗記アプリ）の今週の課題：${anki.join(' / ') || 'わからない'}${a && a.streak ? `（連続${a.streak.cur}日）` : ''}
 これからのテスト・期限：${this.exams.join(' / ') || 'わからない'}
-${rvs.length ? '最近の振り返り：' + rvs.join(' / ') : ''}`;
+${notes.length ? '最近やったこと：' + notes.join(' / ') + '\n' : ''}${rvs.length ? '最近の振り返り：' + rvs.join(' / ') : ''}`;
   },
   system() {
     return `あなたは「すする学習」というアプリの中の、勉強の計画の相談相手です。相手は自分で勉強を進めている学生です。

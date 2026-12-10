@@ -41,7 +41,7 @@ const Records = {
       if (d !== last) { last = d; const dt = new Date(s.start); html += `<h4 class="day">${dt.getMonth() + 1}月${dt.getDate()}日（${'日月火水木金土'[dt.getDay()]}）</h4>`; }
       const t = new Date(s.start);
       html += `<div class="row rec" data-id="${s.id}"><div class="time">${pad(t.getHours())}:${pad(t.getMinutes())}</div>
-        <div class="grow"><div class="name">${esc(s.subject || 'そのほか')} <span class="dur">${fmtDur(s.ms)}</span></div><div class="sub">${KIND_LABEL[s.kind] || ''}${s.note ? ' · ' + esc(s.note) : ''}</div></div><button class="more">⋯</button></div>`;
+        <div class="grow"><div class="name">${esc(s.subject || 'そのほか')} <span class="dur">${fmtDur(s.ms)}</span></div><div class="sub">${KIND_LABEL[s.kind] || ''}${s.tag ? ' · ' + esc(s.tag) : ''}</div>${s.note ? `<div class="did">✏️ ${esc(s.note)}</div>` : ''}</div><button class="more">⋯</button></div>`;
     });
     box.innerHTML = html;
     $$('.row.rec', box).forEach(r => { $('.more', r).onclick = () => this.edit(Store.sessions[r.dataset.id]); });
@@ -91,7 +91,7 @@ const Records = {
       <label>科目<select id="eSub">${Store.settings.subjects.concat(Store.settings.subjects.includes(s.subject) || !s.subject ? [] : [s.subject]).map(x => `<option ${x === s.subject ? 'selected' : ''}>${esc(x)}</option>`).join('')}</select></label>
       <label>はじめた時刻<input type="datetime-local" id="eStart" value="${local}"></label>
       <label>時間（分）<input type="number" id="eMin" min="1" value="${Math.round(s.ms / 60000)}"></label>
-      <label>メモ<input id="eNote" value="${esc(s.note || '')}" placeholder="例：単語帳 p.30〜45"></label>
+      <label>何をした<textarea id="eNote" rows="2" placeholder="例：単語帳 p.30〜45">${esc(s.note || '')}</textarea></label>
       <div class="btns">${isNew ? '' : '<button class="danger" id="eDel">🗑️ 消す</button>'}<button id="eCancel">やめる</button><button class="primary" id="eSave">保存</button></div></div>`;
     w.hidden = false;
     $('#eCancel').onclick = () => { w.hidden = true; };
@@ -122,7 +122,7 @@ const Records = {
   },
   exportCsv() {
     const q = v => `"${String(v == null ? '' : v).replace(/"/g, '""')}"`;
-    const rows = [['日付', 'はじめ', '分', '科目', '種類', 'メモ', 'id']].concat(Store.list().reverse().map(s => { const d = new Date(s.start); return [dayStr(s.start), `${pad(d.getHours())}:${pad(d.getMinutes())}`, Math.round(s.ms / 60000), s.subject, KIND_LABEL[s.kind] || s.kind, s.note || '', s.id]; }));
+    const rows = [['日付', 'はじめ', '分', '科目', '種類', '何をした', 'id']].concat(Store.list().reverse().map(s => { const d = new Date(s.start); return [dayStr(s.start), `${pad(d.getHours())}:${pad(d.getMinutes())}`, Math.round(s.ms / 60000), s.subject, KIND_LABEL[s.kind] || s.kind, s.note || '', s.id]; }));
     this.download(`susuru-study-${dayStr()}.csv`, '﻿' + rows.map(r => r.map(q).join(',')).join('\r\n'), 'text/csv');
   },
   async importFile(f) {

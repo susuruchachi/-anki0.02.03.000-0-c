@@ -66,6 +66,7 @@ html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
       <button data-mode="pomodoro">🍅 ポモドーロ</button>
     </div>
     <label class="subject">科目 <select id="tSubject"></select></label>
+    <input id="tMemo" class="memo" list="tMemoList" placeholder="✏️ 何をする？（例：英単語 p.30〜45）"><datalist id="tMemoList"></datalist>
     <div class="ring" id="tRing"><div class="clock idle" id="tClock">00:00</div></div>
     <p class="pomo-info" id="tPomoInfo" hidden></p>
     <div id="tTimerOpts" class="timer-opts" hidden>

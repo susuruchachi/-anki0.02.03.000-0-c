@@ -151,7 +151,7 @@ const Audio_ = {
   flushListen() {
     const L = this.listen; if (!L || L.ms < 60000) return;
     const m = this.lib[L.audioId] || {};
-    Store.upsert({ id: L.sessionId, start: L.start, end: Date.now(), ms: L.ms, kind: 'audio', subject: Store.settings.audioSubject || '英語', note: '🎧 ' + (m.name || ''), audioId: L.audioId });
+    Store.upsert({ id: L.sessionId, start: L.start, end: Date.now(), ms: L.ms, kind: 'audio', subject: Store.settings.audioSubject || '英語', tag: '🎧 ' + (m.name || ''), note: '', audioId: L.audioId });
     L.ms = 0; L.sessionId = 'l' + uid8(); L.start = Date.now();
   },
 
