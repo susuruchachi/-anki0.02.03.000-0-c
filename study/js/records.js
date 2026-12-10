@@ -108,8 +108,9 @@ const Records = {
   download(name, text, type) {
     const blob = new Blob([text], { type });
     // Android アプリ・iOS アプリの中では、アプリの保存の仕組みを使う（すするanki と同じ SusuruApp.saveFile があれば）
-    if (window.SusuruApp && typeof SusuruApp.saveFile === 'function') {
-      const r = new FileReader(); r.onload = () => { try { SusuruApp.saveFile(name, type, String(r.result).split(',')[1] || ''); } catch (e) { console.warn(e); } }; r.readAsDataURL(blob); return;
+    const app = (window.StudyApp && typeof StudyApp.saveFile === 'function') ? StudyApp : (window.SusuruApp && typeof SusuruApp.saveFile === 'function') ? SusuruApp : null;
+    if (app) {
+      const r = new FileReader(); r.onload = () => { try { app.saveFile(name, type, String(r.result).split(',')[1] || ''); } catch (e) { console.warn(e); } }; r.readAsDataURL(blob); return;
     }
     const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click();
     setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);

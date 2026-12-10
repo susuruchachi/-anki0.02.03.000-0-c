@@ -221,6 +221,11 @@ function planHandleTaskParam(url) {
   return ok;
 }
 if ('serviceWorker' in navigator) navigator.serviceWorker.addEventListener('message', e => { if (e.data && e.data.type === 'open-url') planHandleTaskParam(e.data.url); });
+// ★【0.04.86】すする学習を開く（iOS の「すするアプリ」の中では、すする学習のタイルに切りかえる）
+function openStudy() {
+  if (window.SusuruLauncher && typeof SusuruLauncher.openApp === 'function') { try { SusuruLauncher.openApp('study'); return; } catch (e) {} }
+  location.href = 'study/';
+}
 // ★【0.04.83】すする学習から来たときは、右下に「すする学習に戻る」ボタン（ポモドーロの続きへ）
 function planShowBackToStudy() {
   if (document.getElementById('backToStudy')) return;

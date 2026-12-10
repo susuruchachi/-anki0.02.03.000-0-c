@@ -170,7 +170,11 @@ const Audio_ = {
       this.renderTime();
     });
     el.addEventListener('pause', () => { if (this.cur) this.setMeta(this.cur, { pos: el.currentTime }); if (!gapUntil) this.flushListen(); this.renderPlayer(); });
-    el.addEventListener('play', () => this.renderPlayer());
+    // iOS アプリ（すするアプリ）の中：流している間だけ、画面を消しても流れるようにしてもらう
+    const iosAudio = on => { try { window.StudyApp && StudyApp.audioPlaying && StudyApp.audioPlaying(on); } catch (e) {} };
+    el.addEventListener('play', () => { iosAudio(true); this.renderPlayer(); });
+    el.addEventListener('pause', () => iosAudio(false));
+    el.addEventListener('ended', () => iosAudio(false));
     el.addEventListener('ended', () => { if (this.cur) this.setMeta(this.cur, { pos: 0 }); this.flushListen(); this.renderPlayer(); });
     setInterval(() => this.tickListen(), 1000);
     window.addEventListener('pagehide', () => this.flushListen());

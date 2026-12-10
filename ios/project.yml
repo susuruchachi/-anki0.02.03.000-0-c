@@ -36,7 +36,7 @@ targets:
         NSMicrophoneUsageDescription: 声で答えるときに使います
         ITSAppUsesNonExemptEncryption: false
         # ★【0.04.74】アップデートのお知らせ：アプリを閉じていても、iOS が決めたときに少し起こしてもらう（UpdateNotifier）
-        UIBackgroundModes: [fetch]
+        UIBackgroundModes: [fetch, audio]
         BGTaskSchedulerPermittedIdentifiers: [io.github.susuruchachi.susuruanki.refresh]
         CFBundleURLTypes:
           - CFBundleURLName: io.github.susuruchachi.susuruanki
@@ -52,6 +52,9 @@ targets:
           - UIApplicationShortcutItemType: kashikari
             UIApplicationShortcutItemTitle: すする帳簿
             UIApplicationShortcutItemIconSymbolName: yensign.circle.fill
+          - UIApplicationShortcutItemType: study
+            UIApplicationShortcutItemTitle: すする学習
+            UIApplicationShortcutItemIconSymbolName: timer
           - UIApplicationShortcutItemType: launcher
             UIApplicationShortcutItemTitle: ランチャー
             UIApplicationShortcutItemIconSymbolName: square.grid.2x2

@@ -1202,6 +1202,7 @@ iPhone・iPad のいつもの読み上げ（端末の読み上げ機能）は、
 - **📅 予定**（0.04.84〜）：🎯 目標（科目・曜日・分。その日の記録とくらべる）と 📅 予定（日付か毎週の曜日・時刻・科目・分。「▶」でタイマー）。`susuru_study/{uid}/meta/plans`。「⚓」の予定は `susuru_anki_cal/{uid}` の `events.study_{id}`（航海日誌・すするankiのカレンダーに出る）。毎日の学習時間は `susuru_anki_cal/{uid}` の `study.{日付}`（航海日誌のできた事日記に出る）。すするankiの週間プランの課題・連続記録は、すするankiが localStorage `susuru_anki_for_study` に置いたもの（その端末で開いたときのもの）
 - **💬 計画の相談**（0.04.85〜）：「予定」の上。AI（すするankiの AI のキー・家族のキー）に、目標・予定・2週間の記録・すするankiの課題・これからのテスト（`susuru_anki_cal` の test/exam/deadline・重要な試験）を渡して相談。提案は最後の ```json {"add":[…]}``` を「📅 この案を入れる」で入れる。会話は `meta/coach`（最新40件）
 - **📝 週の振り返り**：記録の「今週」。先週とくらべて・目標を全部やれた日・メモ（`meta/reviews`）
+- **📱 アプリ**（0.04.86〜）：iOS の「すするアプリ」に4つ目のタイル（MiniApp.study。音声を流している間だけ AVAudioSession を .playback にして画面を消しても流す。`StudyApp.openAnkiPlan()` ですするankiのタイルの週間プランへ）。Android はすするankiのアプリの中で `study/` を開く
 - **📒 記録**：`susuru_study/{uid}/logs/{YYYY-MM}`。今日・今週・今月のまとめ、手で足す・直す・消す、JSON・CSV のエクスポートと取り込み（同じ ID は新しいほうを残す）
 
 ---

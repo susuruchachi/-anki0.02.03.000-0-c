@@ -9,6 +9,7 @@ import AuthenticationServices
 import CryptoKit
 import Security
 import UIKit
+import AVFoundation
 import WebKit
 import WidgetKit
 
@@ -32,7 +33,7 @@ final class WebViewController: UIViewController, WKScriptMessageHandler, WKNavig
         conf.websiteDataStore = .default() // 前の版と同じところ（すするanki のこの端末のデータはそのまま）
         let ucc = WKUserContentController()
         ucc.add(WeakHandler(self), name: app.handlerName)
-        ucc.addUserScript(WKUserScript(source: app == .anki ? Self.ankiBridgeJS : Self.appBridgeJS(app == .koukai ? "KoukaiApp" : "KashikariApp", app.handlerName), injectionTime: .atDocumentStart, forMainFrameOnly: true))
+        ucc.addUserScript(WKUserScript(source: app == .anki ? Self.ankiBridgeJS : Self.appBridgeJS(app == .koukai ? "KoukaiApp" : app == .study ? "StudyApp" : "KashikariApp", app.handlerName), injectionTime: .atDocumentStart, forMainFrameOnly: true))
         conf.userContentController = ucc
         conf.applicationNameForUserAgent = "Mobile/15E148 \(app.uaTag)/\(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "")"
 
@@ -75,6 +76,12 @@ final class WebViewController: UIViewController, WKScriptMessageHandler, WKNavig
         var js = ""
         switch app {
         case .anki:
+            // ★【0.04.86】すする学習のポモドーロ（1セット終わり）から：週間プランの続き
+            if q["plantask"] == "next" {
+                extra = [URLQueryItem(name: "plantask", value: "next"), URLQueryItem(name: "from", value: "study")]
+                js = "try{ if (typeof planHandleTaskParam === 'function') planHandleTaskParam(location.origin + location.pathname + '?plantask=next&from=study'); }catch(e){}"
+                break
+            }
             let page = q["page"] ?? ""
             guard page.range(of: "^pg[A-Za-z]+$", options: .regularExpression) != nil else { return }
             extra = [URLQueryItem(name: "page", value: page)]
@@ -90,6 +97,8 @@ final class WebViewController: UIViewController, WKScriptMessageHandler, WKNavig
             guard ["claims", "personal"].contains(view) else { return }
             extra = [URLQueryItem(name: "view", value: view)]
             js = "try{ if (typeof window.__kashikariOpen === 'function') window.__kashikariOpen('\(view)'); }catch(e){}"
+        case .study:
+            return
         }
         guard isViewLoaded, let web else { pendingExtra = extra; return } // viewDidLoad で、この URL で開く
         if web.isLoading || web.url == nil {
@@ -118,6 +127,7 @@ final class WebViewController: UIViewController, WKScriptMessageHandler, WKNavig
         refreshStatus: function(){ post('status'); },
         openApp: function(a){ post('openApp', a || ''); }
       };
+      window.SusuruLauncher = window.SusuruLauncher || { openApp: function(a){ post('openApp', a || ''); } };
       post('status');
     })();
     """
@@ -139,7 +149,9 @@ final class WebViewController: UIViewController, WKScriptMessageHandler, WKNavig
         gcalAuthorize: function(scopes, interactive, email){ post('gcalAuthorize', JSON.stringify({ scopes: String(scopes || ''), interactive: !!interactive, email: String(email || ''), ios: String(window.__koukaiGcalIosClient || '') })); },
         signOutGoogle: function(){},
         setAlarms: function(j){ post('setAlarms', j); },
-        requestNotifPermission: function(){ post('requestNotifPermission'); }
+        requestNotifPermission: function(){ post('requestNotifPermission'); },
+        openAnkiPlan: function(){ post('openAnkiPlan'); },
+        audioPlaying: function(on){ post('audioPlaying', on ? '1' : '0'); }
       };
       window.SusuruLauncher = { openApp: function(a){ post('openApp', a || ''); } };
     })();
@@ -169,6 +181,18 @@ final class WebViewController: UIViewController, WKScriptMessageHandler, WKNavig
                 default: break
                 }
                 await self.sendStatus()
+            case .study:
+                switch cmd {
+                case "saveFile": saveFile(json: data)
+                // ★【0.04.86】リスニングの音声を流している間だけ .playback（画面を消しても・ほかのアプリにしても流れる。UIBackgroundModes の audio）。
+                //  止めたら元（消音スイッチに従う）に戻す（すするanki の効果音が、消音にしているのに鳴らないように）
+                case "audioPlaying":
+                    let ss = AVAudioSession.sharedInstance()
+                    if data == "1" { try? ss.setCategory(.playback, mode: .spokenAudio); try? ss.setActive(true) }
+                    else { try? ss.setCategory(.soloAmbient) }
+                case "openAnkiPlan": if let u = URL(string: "susuruanki://open?app=anki&plantask=next&from=study") { Router.open(u) }
+                default: break
+                }
             case .koukai, .kashikari:
                 switch cmd {
                 case "setWidgetData":

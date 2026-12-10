@@ -234,6 +234,6 @@ function chime() {
 // すするanki の「週間プランの続き」を開く（?plantask=next。anki の plan.js が、残っている課題の最初を開く）
 function openAnkiPlan() {
   const u = '../?plantask=next&from=study';
-  if (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.study) { try { window.webkit.messageHandlers.study.postMessage({ type: 'openAnki', url: u }); return; } catch (e) {} }
+  if (window.StudyApp && StudyApp.openAnkiPlan) { try { StudyApp.openAnkiPlan(); return; } catch (e) {} } // iOS の「すするアプリ」の中：すするanki のタイルに切りかえる
   location.href = u;
 }
