@@ -174,7 +174,7 @@ async function syncSubscriptionsRun() {
   
   let changed = false;
   const needPush = [];
-  // ★【0.04.80】共有カテゴリーは1つずつ順に読んでいて、たくさん購読していると遅かった。はじめに全部いっしょに読みはじめる
+  // ★【0.04.81】共有カテゴリーは1つずつ順に読んでいて、たくさん購読していると遅かった。はじめに全部いっしょに読みはじめる
   const ids = [...subscribedDocs];
   const pre = new Map(ids.map(id => [id, withTimeout(firestore.collection("susuru_anki_shared").doc(id).get(), 20000, '共有カテゴリーの読み込み')])); // ★【0.04.61】
   pre.forEach(p => p.catch(() => {}));
