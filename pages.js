@@ -100,6 +100,7 @@ function executePageTransition(pageId, isBackAction) {
     try { localStorage.setItem('susuru_anki_last_page', pageId); } catch(e) {}
   }
   if (pageId !== 'pgFriends') closeChat();
+  if (typeof lookClose === 'function') lookClose(); // ★【0.04.82】🔎 調べもの
   // ★【0.03.48】画面を出たら、その画面のリアルタイムの読み込みを止める（公開カテゴリーは全部のカードを含むので、
   //  見ていないあいだも更新のたびに読み直して重くなっていた）
   if (currentId !== pageId) {

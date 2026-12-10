@@ -787,15 +787,19 @@ function loadQuizQuestion() {
   const autoHintAt = speed === 'easy' ? [0.15, 0.35, 0.6] : [0.25, 0.55, 0.8];
   const _timerStart = Date.now();
   const _timerBase = base;
+  if (typeof lookSyncBtns === 'function') lookSyncBtns(); // ★【0.04.82】🔎 調べもの
   quizTimer = setInterval(() => {
+    // ★【0.04.82】🔎 調べものを開いている間は、時間を止める（開いていた分は引く）
+    if (typeof lookIsOpen === 'function' && lookIsOpen()) return;
+    const _paused = typeof lookPausedMs === 'function' ? lookPausedMs(_timerStart) : 0;
     if (unlimitedTime) {
       // 無制限：ヒントは「30秒で一巡」の速さで出す
-      const el = (Date.now() - _timerStart) / 1000;
+      const el = (Date.now() - _timerStart - _paused) / 1000;
       updateTimerUI(el);
       while (quizHintState.shown < quizHintState.stages.length && autoHintAt[quizHintState.shown] !== undefined && el / 30 >= autoHintAt[quizHintState.shown]) showNextHint();
       return;
     }
-    quizTimeLeft = Math.max(0, _timerBase - (Date.now() - _timerStart) / 1000);
+    quizTimeLeft = Math.max(0, _timerBase - (Date.now() - _timerStart - _paused) / 1000);
     updateTimerUI();
     if (quizTimeLeft <= 0) {
       stopQuizTimer();
