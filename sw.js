@@ -13,7 +13,7 @@ const CORE_FILES = [
   './', './index.html', './manifest.webmanifest', './RULES.md', './notify-kv.js',
   './version-info.js', './release-notes.js', './config.js', './utils.js', './app-bridge.js', './storage.js', './tree.js', './pages.js', './box.js',
   './quiz.js', './context-menu.js', './import-export.js', './batch-add.js', './scan-import.js', './shared.js', './stats.js',
-  './social.js', './match.js', './safety.js', './updates.js', './auth.js', './main.js', './rich-content.js', './rich-editors.js',
+  './social.js', './match.js', './safety.js', './updates.js', './auth.js', './look.js', './main.js', './rich-content.js', './rich-editors.js',
   './chem-search.js', './notify.js', './ai.js', './picker.js', './drill.js', './cards.js', './plan.js', './group.js', './calendar.js', './race.js', './text-import.js', './vt-export.js', './listen.js', './streak.js', './game.js', './tts.js', './sfx.js',
   './icons/icon-192.png', './icons/icon-512.png', './icons/badge-96.png', './icons/apple-touch-icon.png', './icons/favicon-48.png'
 ];

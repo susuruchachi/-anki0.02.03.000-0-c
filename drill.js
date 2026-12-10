@@ -247,6 +247,7 @@ function drillSetActive(on) {
   document.querySelectorAll('.drill-active-dot').forEach(el => { el.style.display = on ? 'inline-flex' : 'none'; });
   const pw = document.getElementById('drillPlanWrap'); if (pw) pw.style.display = on ? 'none' : ''; // 解いている間はプランを隠す
 }
+function drillLookCard() { return dcur ? (dcur.it ? dcur.it.card : dcur.ck ? dcur.ck.card : null) : null; } // ★【0.04.82】
 function drillPause() { if (dlock) return; drillSave(); openPage('pgHome'); }
 function drillHome() {
   dlock = false; drillSetActive(false);
@@ -644,7 +645,7 @@ function drillDraw() {
   else if (dst.ph === 1) b = `<div class="card">${W(c.it)}<p>この動詞は次のどれですか？${dst.extra && dst.extra.length ? '<br><b>単語帳に載っている意味についての質問です。</b>' : ''}</p><button class="btn btn-secondary drill-opt" onclick="drillAt(1)">① 自動詞</button><button class="btn btn-secondary drill-opt" onclick="drillAt(2)">② 他動詞</button><button class="btn btn-secondary drill-opt" onclick="drillAt(3)">③ 自動詞・他動詞の両方</button></div>`;
   else if (dst.ph === 2) b = `<div class="card">${W(c.it)}<p>【${dE(dst.z.k)}】この単語の${dE(dst.z.k)}として正しいものを選んでください。</p>${dst.op.map((o, i) => `<button class="btn btn-secondary drill-opt" onclick="drillCh(${i})">${'①②③④'[i]} ${dE(o)}</button>`).join('')}</div>`;
   const A = document.getElementById('drillApp');
-  A.innerHTML = `<div class="drill-top"><span class="hint-small">${drillLeftText()}</span><span style="display:flex; gap:6px;">${dView === null && drillHistLimit() >= 0 ? '<button class="chip" onclick="drillHistBack()" title="前の問題の解説に戻る">◀ 前の解説</button>' : ''}<button class="chip" onclick="drillToggleTts()" title="読み上げのオン・オフ">${drillTtsOn() ? '🔊' : '🔇'}</button><button class="chip" onclick="drillPause()">⏸ 一時離脱</button><button class="chip" onclick="drillQuit()">🏁 やめる</button></span></div>${dst.h || ''}${b}`;
+  A.innerHTML = `<div class="drill-top"><span class="hint-small">${drillLeftText()}</span><span style="display:flex; gap:6px;">${dView === null && drillHistLimit() >= 0 ? '<button class="chip" onclick="drillHistBack()" title="前の問題の解説に戻る">◀ 前の解説</button>' : ''}<button class="chip" onclick="drillToggleTts()" title="読み上げのオン・オフ">${drillTtsOn() ? '🔊' : '🔇'}</button><button class="chip look-btn" onclick="lookOpen()" title="🔎 調べもの（ネット・自分のカード・メモ）">${typeof lookMemos === 'object' && drillLookCard() && lookMemos[drillLookCard().id] && !lookMemos[drillLookCard().id].deleted && lookMemos[drillLookCard().id].t ? '🔎📝' : '🔎'}</button><button class="chip" onclick="drillPause()">⏸ 一時離脱</button><button class="chip" onclick="drillQuit()">🏁 やめる</button></span></div>${dst.h || ''}${b}`;
   if (typeof hydrateRich === 'function') { try { hydrateRich(A); } catch (e) {} } // ★【0.04.38】構造式・長い漢文の段組み
   const i = document.getElementById('drillInput') || document.getElementById('drillQaInput');
   if (i && i.id === 'drillInput' && dst.draft) { i.value = dst.draft; dst.draft = ''; }
