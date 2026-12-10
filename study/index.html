@@ -65,6 +65,16 @@
     <div id="audioList"></div>
   </section>
 
+  <!-- 📅 予定 -->
+  <section class="tab" id="tab-plan" hidden>
+    <div class="toolbar"><button id="plAddSlot">📅 予定を足す</button><button id="plAddGoal">🎯 目標を足す</button></div>
+    <h3 class="h">🎯 今日の目標</h3><div id="plToday"></div>
+    <h3 class="h">📅 今日の予定</h3><div id="plSlots"></div>
+    <h3 class="h">🗓️ 今週</h3><div id="plWeek" class="wk"></div>
+    <h3 class="h">🧠 すするanki</h3><div id="plAnki" class="card"></div>
+    <h3 class="h">📋 決めてある目標・予定</h3><div id="plAll"></div>
+  </section>
+
   <!-- 📒 記録 -->
   <section class="tab" id="tab-records" hidden>
     <div class="seg" id="rRange"><button data-r="day">今日</button><button data-r="week">今週</button><button data-r="month">今月</button><button data-r="all">全部</button></div>
@@ -99,6 +109,7 @@
 <nav id="nav">
   <button data-tab="timer">⏱<span>計測</span></button>
   <button data-tab="audio">🎧<span>音声</span></button>
+  <button data-tab="plan">📅<span>予定</span></button>
   <button data-tab="records">📒<span>記録</span></button>
   <button data-tab="settings">⚙️<span>設定</span></button>
 </nav>
@@ -115,6 +126,7 @@
 <script src="js/audio.js"></script>
 <script src="js/timer.js"></script>
 <script src="js/records.js"></script>
+<script src="js/plan.js"></script>
 <script src="js/app.js"></script>
 </body>
 </html>

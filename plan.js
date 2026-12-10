@@ -548,6 +548,16 @@ function renderPlanViews() {
   if (typeof raceSync === 'function') raceSync();
   if (typeof updateAppBadge === 'function') updateAppBadge();
   if (typeof appWidgetSync === 'function') appWidgetSync(); // ★【0.04.18】ウィジェットの「次の課題」
+  planPublishForStudy();
+}
+// ★【0.04.84】すする学習（study/。同じサイト）に、週間プランの課題と連続記録を見せる（この端末の localStorage。すする学習は読むだけ）
+function planPublishForStudy() {
+  try {
+    const plans = planList().map(p => { planUse(p); const i = planOk() ? planWeekIndex() : 0; return { id: p.id, root: p.root || '', week: planOk() && planWeekFolder(i) ? planCycleText(i, p) : '',
+      tasks: planTasks().map(t => ({ key: t.key, title: t.title, sub: t.sub || '', done: !!t.done, progress: typeof t.progress === 'number' ? t.progress : (t.done ? 1 : 0), locked: !!t.locked, upcoming: !!t.upcoming, optional: !!t.optional, overdue: !!t.overdue })) }; });
+    const st = typeof getStreakInfo === 'function' ? getStreakInfo() : null;
+    localStorage.setItem('susuru_anki_for_study', JSON.stringify({ at: Date.now(), plans, streak: st }));
+  } catch (e) {}
 }
 
 // ---------------- 通知 ----------------
