@@ -170,11 +170,15 @@ const Audio_ = {
       this.renderTime();
     });
     el.addEventListener('pause', () => { if (this.cur) this.setMeta(this.cur, { pos: el.currentTime }); if (!gapUntil) this.flushListen(); this.renderPlayer(); });
-    // iOS アプリ（すするアプリ）の中：流している間だけ、画面を消しても流れるようにしてもらう
-    const iosAudio = on => { try { window.StudyApp && StudyApp.audioPlaying && StudyApp.audioPlaying(on); } catch (e) {} };
+    // iOS アプリ（すするアプリ）・Android アプリ（すするanki）の中：流している間だけ、画面を消しても流れるようにしてもらう
+    const iosAudio = on => {
+      try { window.StudyApp && StudyApp.audioPlaying && StudyApp.audioPlaying(on); } catch (e) {}
+      try { window.SusuruApp && SusuruApp.audioPlaying && SusuruApp.audioPlaying(!!on, on && this.cur ? ((this.lib[this.cur] || {}).name || '') : ''); } catch (e) {}
+    };
     el.addEventListener('play', () => { iosAudio(true); this.renderPlayer(); });
     el.addEventListener('pause', () => iosAudio(false));
     el.addEventListener('ended', () => iosAudio(false));
+    window.addEventListener('pagehide', () => iosAudio(false)); // ほかのページに移ったら、アプリの「流している」もやめる
     el.addEventListener('ended', () => { if (this.cur) this.setMeta(this.cur, { pos: 0 }); this.flushListen(); this.renderPlayer(); });
     setInterval(() => this.tickListen(), 1000);
     window.addEventListener('pagehide', () => this.flushListen());

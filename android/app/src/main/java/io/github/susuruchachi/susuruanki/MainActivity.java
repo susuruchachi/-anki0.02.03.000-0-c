@@ -106,6 +106,7 @@ public class MainActivity extends Activity {
         CookieManager.getInstance().setAcceptThirdPartyCookies(web, true);
 
         web.addJavascriptInterface(new Bridge(), "SusuruApp");
+        current = new java.lang.ref.WeakReference<>(this);
         web.setWebViewClient(new WebViewClient() {
             @Override
             public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest req) {
@@ -214,8 +215,16 @@ public class MainActivity extends Activity {
         if (InstallResultReceiver.askLater) { InstallResultReceiver.askLater = false; bg.execute(() -> ApkUpdater.install(getApplicationContext())); }
     }
 
+    // ★【0.04.87】通知の「⏸ 止める」から：すする学習の音声を止める
+    private static java.lang.ref.WeakReference<MainActivity> current = new java.lang.ref.WeakReference<>(null);
+    static void pauseStudyAudio() {
+        MainActivity a = current.get();
+        if (a == null || a.web == null) return;
+        a.runOnUiThread(() -> a.web.evaluateJavascript("try{var e=document.getElementById('audioEl');if(e)e.pause();}catch(x){}", null));
+    }
+
     @Override
-    protected void onDestroy() { ApkUpdater.appAlive = false; if (tts != null) { tts.stop(); tts.shutdown(); } super.onDestroy(); }
+    protected void onDestroy() { if (current.get() == this) StudyAudioService.stop(this); ApkUpdater.appAlive = false; if (tts != null) { tts.stop(); tts.shutdown(); } super.onDestroy(); }
 
     private void ttsDone(String id) {
         String js = "window.__susuruTtsDone&&window.__susuruTtsDone(" + JSONObject.quote(id == null ? "" : id) + ")";
@@ -474,6 +483,10 @@ public class MainActivity extends Activity {
         }
         // いまプレイ中でないか（裏に回ったときに入れ替えてよいか）
         @JavascriptInterface public void apkSetIdle(boolean idle) { jsIdle = idle; }
+        // ★【0.04.87】すする学習：リスニングの音声を流している間は、裏に回っても流しつづける（StudyAudioService）
+        @JavascriptInterface public void audioPlaying(boolean on, String title) {
+            if (on) StudyAudioService.start(MainActivity.this, title); else StudyAudioService.stop(MainActivity.this);
+        }
         @JavascriptInterface public void openInApp(String url) { runOnUiThread(() -> MainActivity.this.openInApp(Uri.parse(url))); }
         @JavascriptInterface public void openExternal(String url) {
             try { startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url))); } catch (Exception e) { toast("開けるアプリがありません"); }
