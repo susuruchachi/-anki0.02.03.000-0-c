@@ -148,7 +148,18 @@ work(1) → short → [paused] work(2) → short → [paused] work(3) → short 
 
 ### つなぎ方
 
-管理者だけが使うので、**Firebase Admin SDK（サービスアカウント）** がいちばん簡単です。
+**いま使っているのは Google ログイン**（2026-12-11、スピーカー側がこちらに決めた）。スピーカーは管理者と同じ Google アカウントで Firebase にログインし、
+ふつうのユーザーとして読み書きする。Firestore のルール（`docs/firestore.rules` の `susuru_study/{userId}`：本人だけ読み書きできる）をそのまま通るので、
+**ルールの変更は要らない**。気をつけること：
+
+- 読み書きするのは、ログインした人の UID（= 管理者の UID）の `susuru_study/{uid}/…` だけ。ほかの UID はルールで断られる
+- ログインのトークン（リフレッシュトークン）は Raspberry Pi の中だけに置く（`chmod 600`。**リポジトリには入れない**）。ID トークンは1時間で切れるので、リフレッシュトークンで取り直す
+- ルールを通るので、ウェブと同じく `rev`・トランザクションの約束（上の「2.」〜「4.」）を守れば、ほかの端末とぶつからない
+- ウェブのしくみ（ポモドーロの anki の段階など）が変わったら、この文書を先に直す。1.6.1 から、anki の段階で計っている途中の「🧠 すするankiをもう一度開く」は時計にさわらない（前は計った時間が0に戻っていた）
+
+#### 別のやり方：Admin SDK（サービスアカウント）
+
+最初に考えていたやり方。管理者だけが使うので簡単だが、ルールを通らない（何でも読み書きできる）ので、いまは使っていない。
 
 1. Firebase コンソール →（すするanki のプロジェクト `susuruanki`）→ プロジェクトの設定 → サービスアカウント → 「新しい秘密鍵を生成」
 2. その JSON を Raspberry Pi の `~/.config/susuru/sa.json` に置く（`chmod 600`。**リポジトリには入れない**）
@@ -159,6 +170,8 @@ Admin SDK は Firestore のルールを通らない（何でも読み書きで�
 ルールを通したいときは、メールとパスワードのログイン（Identity Toolkit の REST）で ID トークンを取り、Firestore の REST API を使う方法もある（そのときは購読の代わりに数秒ごとの読み直しになる）。
 
 ### 動きのひな形（Python）
+
+（下のひな形と見本は Admin SDK で書いてある。Google ログインのときは、`db` の作り方だけを、ログインした人のトークンで作る Firestore のクライアント（例：`google.oauth2.credentials.Credentials` を `google.cloud.firestore.Client(project="susuruanki", credentials=…)` に渡す）に替えれば、あとは同じ）
 
 **全部入りの見本は `docs/aiy/susuru_study_sync.py`** にあります（`finish`・`stop`・記録の書き込み・読み上げる言葉まで）。下は考え方がわかる短い版です。
 
