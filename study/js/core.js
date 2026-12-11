@@ -4,7 +4,7 @@
 //  ・データは Firestore の susuru_study/{uid} 以下（本人だけ読み書きできる。docs/firestore.rules）
 //  ・ログインしていなくても、この端末の中だけで使える
 // ================================================================
-const STUDY_VERSION = '1.6.0';
+const STUDY_VERSION = '1.6.1';
 const ADMIN_UID = 'gIAmjFfGLGWHyk6PZuP1q86mQ5x1'; // すするanki の updates.js と同じ（AIY スピーカーの欄を出すのは管理者だけ）
 
 const firebaseConfig = {

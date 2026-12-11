@@ -103,7 +103,8 @@ const Timer = {
   // ポモドーロ：セットのあとの すするanki。押すと計りはじめて、すするanki の「週間プランの続き」を開く
   async ankiGo() {
     const now = nowServer();
-    await this.apply(st => st.phase !== 'anki' ? null : Object.assign(st, { status: 'running', anchor: now - (st.elapsed || 0), segStart: st.segStart || now }));
+    // ★【1.6.1】もう計っているとき（「もう一度開く」）は時計にさわらない（前は anchor を now − 0 に戻して、計った時間が0になっていた）
+    await this.apply(st => st.phase !== 'anki' || st.status === 'running' ? null : Object.assign(st, { status: 'running', anchor: now - (st.elapsed || 0), segStart: st.segStart || now }));
     openAnkiPlan();
   },
   // ポモドーロ：いまの段階を飛ばす（anki の段階では「終わった」）
