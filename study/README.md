@@ -6,7 +6,7 @@
 - 版：`js/core.js` の `STUDY_VERSION`（すするanki の APP_VERSION とは別）
 - ファイル：`js/core.js`（Firebase・保存・記録の同期）／`js/audio.js`（音声）／`js/timer.js`（計測・ポモドーロ）／`js/records.js`（記録・エクスポート）／`js/app.js`（画面・設定）
 - データ：Firestore `susuru_study/{uid}` 以下、本人だけ（`docs/firestore.rules`）
-- AIY スピーカーとの同期：`docs/study-aiy-sync.md`
+- AIY スピーカーとの同期：`docs/study-aiy-sync.md`（渡す資料と Python の見本は `docs/aiy/`）
 
 ## これからの段階
 

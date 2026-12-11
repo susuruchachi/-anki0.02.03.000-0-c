@@ -1,10 +1,15 @@
 # すする学習 ⇄ AIY スピーカー：タイマー・ストップウォッチの同期の設計
 
 この文書は、すする学習（`study/`）のタイマー・ストップウォッチ・ポモドーロを、管理者の自作 AIY スピーカー（Raspberry Pi + Google AIY Voice Kit）とそろえるための約束ごとです。
-2026-12-10 時点で、**すする学習の側（ウェブ）はこの約束どおりに作ってあります**。スピーカーの側のコードはまだありません。スピーカーを作るときは、この文書だけを見れば作れるように書いています。
+2026-12-11 時点（すする学習 1.6.0・すするanki 0.04.88）で、**すする学習の側（ウェブ・iOS/Android アプリの中のページ）はこの約束どおりに作ってあります**。スピーカーの側のコードはまだありません。スピーカーを作るときは、この文書と `docs/aiy/` だけを見れば作れるように書いています。
+
+- **Python の見本**：`docs/aiy/susuru_study_sync.py`（この文書の4章・5章をそのまま Python にしたもの。状態の変え方は Firebase なしの関数なので、そのままテストできる）
+- **ほかの開発セッションに渡す依頼文**：`docs/aiy/README.md`
 
 - ウェブ側の実装：`study/js/timer.js`（状態の変え方）、`study/js/core.js`（記録の書き方）
-- Firestore のルール：`docs/firestore.rules` の `susuru_study`
+- Firestore のルール：`docs/firestore.rules` の `susuru_study`（本人だけ読み書き。2026-12-10 に公開済み）
+- すする学習はどこから開いても同じウェブのページ（ブラウザ・すするanki のアプリの中・すする学習の Android アプリ・iOS のすするアプリ）。だから、そろえる相手は「ウェブ」1種類だと思ってよい
+- すする学習の設定の「タイマー・ストップウォッチを、同じアカウントのほかの端末とそろえる」が**オフの端末**は、この文書を読み書きしない（その端末の中だけで動く）。オンに戻したとき、クラウドが `idle` なら、その端末の計測をクラウドに乗せる
 
 ---
 
@@ -29,7 +34,7 @@
 | `mode` | `"stopwatch"` / `"timer"` / `"pomodoro"` | 種類 |
 | `status` | `"idle"` / `"running"` / `"paused"` / `"done"` | `idle`=何もしていない、`done`=タイマーが鳴り終わって「OK」待ち |
 | `subject` | string | 科目（例：英語） |
-| `memo` | string | 何をするか（例：英単語 p.30〜45）。記録の `note` に入る。無くてもよい |
+| `memo` | string | 何をするか（例：英単語 p.30〜45）。記録の `note` に入る。無くてもよい。**計測の途中でも書きかえられる**（下の `memo` 操作） |
 | `anchor` | number (ms) | `running` のとき、経過0にあたる**サーバー**の時刻（Unix ミリ秒） |
 | `elapsed` | number (ms) | `paused` / `done` のときの経過 |
 | `duration` | number (ms) | タイマー・ポモドーロの今の段階の長さ。ストップウォッチと `anki` の段階は `0`（自動では終わらない） |
@@ -95,18 +100,22 @@ work(1) → short → [paused] work(2) → short → [paused] work(3) → short 
 | `reset`（記録せずにやめる） | `status != idle` | `idle` |
 | `finish`（時間になった） | `status==running` かつ `duration>0` かつ `now − anchor ≥ duration` | 下の表 |
 | `skip`（次へ・anki を終わった） | `status != idle` | `finish` と同じ（時間の条件なし。経過は `min(duration, 今の経過)`） |
-| `ok` | `status == done` | `idle` |
+| `ok` | `status == done` | `idle`（`mode`・`subject` は残す） |
+| `memo(text)` | `status != idle` かつ `memo` が変わる | `memo` だけ変える |
+| `ankiGo`（すするanki を開く） | `phase == anki` | `status=running`、`anchor = now − elapsed`、`segStart` が0なら `now`。スピーカーからは「すするanki始めた」で呼ぶとよい（開くのはスマホで） |
 
 `finish` / `skip` の次の文書：
 
 | いま | 次 | 記録 |
 |---|---|---|
-| timer | `status=done`、`elapsed=duration` | 1分以上なら書く |
+| timer | `idle` の形で `status=done`、`elapsed=duration`（`mode`・`subject`・`runId`・`duration` は残す） | 1分以上なら書く |
 | pomodoro `work`、`round % rounds != 0` | `short`、running、`anchor=now`、`duration=short分` | 書く |
-| pomodoro `work`、`round % rounds == 0`、anki あり | `anki`、paused、`elapsed=0`、`duration=0` | 書く |
+| pomodoro `work`、`round % rounds == 0`、anki あり | `anki`、paused、`anchor=0`、`elapsed=0`、`segStart=0`、`duration=0` | 書く |
 | pomodoro `work`、`round % rounds == 0`、anki なし | `long`、running | 書く |
 | pomodoro `anki` | `long`、running | anki の経過が1分以上なら、`kind:"anki"` で書く（ID `t_{runId}_{round}_anki`） |
-| pomodoro `short` / `long` | `work`、`round+1`、paused、`elapsed=0`、`duration=work分` | なし |
+| pomodoro `short` / `long` | `work`、`round+1`、paused、`anchor=0`、`elapsed=0`、`segStart=0`、`duration=work分` | なし |
+
+「書く」は、`phase == work` で経過が1分以上のときだけ（1分未満の集中は記録しない）。
 
 **時間になったのを見つけるのは、見ている全員**（ウェブもスピーカーも）。みんなが `finish` を投げても、トランザクションの条件で最初の1台だけが通る。スピーカーは、ほかの端末が閉じていても鳴らせるので、**スピーカーが動いていれば、スピーカーが鳴らして段階を進める**のがいちばん確実。
 
@@ -119,7 +128,7 @@ work(1) → short → [paused] work(2) → short → [paused] work(3) → short 
   "items": {
     "t_m4abc12_3": {
       "id": "t_m4abc12_3", "start": 1765340000000, "end": 1765341500000, "ms": 1500000,
-      "kind": "pomodoro", "subject": "英語", "note": "🍅 3回目", "updatedAt": 1765341500123
+      "kind": "pomodoro", "subject": "英語", "tag": "🍅 3回目", "note": "英単語 p.30〜45", "updatedAt": 1765341500123
     }
   },
   "month": "2026-12"
@@ -128,6 +137,10 @@ work(1) → short → [paused] work(2) → short → [paused] work(3) → short 
 
 - `kind`：`stopwatch` / `timer` / `pomodoro` / `audio` / `anki` / `manual`
 - ID：計測からの記録は `t_{runId}_{round}`（ストップウォッチ・タイマーは round=1）
+- `tag`：ポモドーロは `🍅 {round}回目`、anki の段階は `📅 週間プラン（{n}セット目のあと）`、ほかは `""`
+- `note`：そのときの `memo`（何をしたか）。ウェブは記録のあとに「何をしましたか？」と聞いて書きかえる（同じ ID を `updatedAt` を新しくして上書き）。スピーカーは `memo` をそのまま入れればよい
+- anki の段階の記録は `kind:"anki"`、`subject:"すするanki"`、`note:""`
+- `start`・`end` は日本時間でその日の学習時間に数えられる（航海日誌の「できた事日記」にも出る。航海日誌へはウェブが書くので、スピーカーは書かなくてよい）
 - `updatedAt` は書いた端末のミリ秒。同じ ID なら新しいほうが勝つ
 - 消すときは `del: true` を付けて上書き（本当には消さない）
 
@@ -146,6 +159,8 @@ Admin SDK は Firestore のルールを通らない（何でも読み書きで�
 ルールを通したいときは、メールとパスワードのログイン（Identity Toolkit の REST）で ID トークンを取り、Firestore の REST API を使う方法もある（そのときは購読の代わりに数秒ごとの読み直しになる）。
 
 ### 動きのひな形（Python）
+
+**全部入りの見本は `docs/aiy/susuru_study_sync.py`** にあります（`finish`・`stop`・記録の書き込み・読み上げる言葉まで）。下は考え方がわかる短い版です。
 
 ```python
 import time, uuid, threading
@@ -223,7 +238,10 @@ def loop():
 | 「つづけて」「再開」 | `resume()`（ポモドーロで次の集中を待っているときもこれ） |
 | 「終わり」 | `stop()`（記録する） |
 | 「あと何分？」 | 残りを読み上げ |
+| 「すするanki 始めた」 | anki の段階で `anki_go()`（計りはじめる） |
 | 「すするanki 終わった」 | anki の段階で `skip()` |
+| 「やることは英単語」 | `set_memo("英単語")` |
+| 「やめる」「記録しないで」 | `stop(save=False)` |
 
 ### スピーカーが鳴らすとき
 
@@ -232,6 +250,17 @@ def loop():
 - 1セット終わった（`anki` に入った）：「1セット終わりました。すするankiで週間プランの続きをしましょう」
 - タイマー（`done`）：アラーム音
 
+### 読むと便利なもの（スピーカーは読むだけ）
+
+| 場所 | 中身 | 使いみち |
+|---|---|---|
+| `susuru_study/{uid}` の `settings` | `subjects`（科目の一覧）、`pomo`（`{work, short, long, rounds, anki?}` 分）、`timerMin` | 「英語のポモドーロ」の科目の聞き取り、ポモドーロ・タイマーの初期値。`pomo.anki` が無いときは「あり」 |
+| `susuru_study/{uid}/meta/plans` の `items.{id}` | 目標 `{type:"goal", subject, minutes, days:[0-6]}`、予定 `{type:"slot", subject, minutes, date:"YYYY-MM-DD", start:"HH:MM", repeat, days, skip:[日付], note}`。`del:true` は消したもの | 「今日の予定は？」「今日あと何分？」 |
+| `susuru_study/{uid}/meta/anki` | `{at, plans:[{id, root, week, tasks:[{key, title, sub, done, progress, locked, upcoming, optional, overdue}]}], streak:{cur, best, doneToday, total, todayCount}}`（すするanki が書く） | 「すするankiの残りは？」「連続何日？」 |
+| `susuru_study/{uid}/logs/{YYYY-MM}` | 5章の記録 | 「今日は何分勉強した？」（日本時間のその日に `start` がある、`del` でないものの `ms` の合計） |
+
+曜日の `days` は 0=日〜6=土（JavaScript の `getDay()` と同じ）。
+
 ## 7. ためすこと（スピーカーを作ったら）
 
 1. スマホのすする学習でストップウォッチを始める → スピーカーが同じ経過を言える
@@ -239,6 +268,8 @@ def loop():
 3. スマホを閉じたまま、ポモドーロの `work` が終わる → スピーカーが鳴らし、`logs/{月}` に記録が1件だけ入る
 4. スマホとスピーカーで同時に「一時停止」→ `rev` は1つだけ増える
 5. ネットを切ったスピーカーが戻ったとき、古い状態で上書きしない（必ずトランザクションで読み直してから書く）
+6. スピーカーで「何するの？」→「英単語」と答えて `memo` を変える → スマホの「✏️ 何をする？」が同じになる
+7. 1セット終わって `anki` の段階になる → スマホで「すするankiで週間プランの続き」→ スピーカーで「すするanki終わった」→ 長い休けいになり、`kind:"anki"` の記録が1件入る
 
 ## 8. これから変えるときの約束
 
