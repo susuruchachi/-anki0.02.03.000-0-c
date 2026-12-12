@@ -4,7 +4,10 @@ docs/study-aiy-sync.md の約束を、そのまま Python にしたもの。
 ウェブ側（study/js/timer.js の Timer.start / pause / resume / stop / finishPhase / sessionOf）と同じ動きをする。
 
 - 前半「状態の変え方」は Firebase を使わない純粋な関数（いまの文書 → 次の文書・記録）。テストしやすいように分けてある
-- 後半「Firestore とのつなぎ」は firebase-admin を使う（pip install firebase-admin）
+- 後半「Firestore とのつなぎ」は google-cloud-firestore のクライアント（db）を渡して使う。
+  いまスピーカーは Google ログイン（本人と同じアカウント）でつないでいるので、そのクライアントを StudySync(db=…) に渡す。
+  db を渡さないときは、前のやり方の firebase-admin（サービスアカウント）でつなぐ
+- 1.7.0 から：📝 過去問モード（mode "exam"）と、📂 途中のセッション（live/sessions に置いておく・戻す）
 - 使い方は一番下の if __name__ == "__main__" を見る
 
 このファイルはリポジトリの docs/aiy/ に置いてある見本。スピーカーの本番のコードは、スピーカー側のリポジトリで育てる。
@@ -31,9 +34,12 @@ DEFAULT_POMO = {"work": 25, "short": 5, "long": 15, "rounds": 4}   # ウェブ�
 #   どれも (次の文書 or None, 記録 or None) を返す。None は「条件に合わないので何も書かない」
 #   now はサーバー時刻（Unix ミリ秒）
 # ================================================================
+EXAM_FACES = ("arabic", "roman", "none")       # 過去問の文字盤の数字。始めるたびにランダム（スピーカーは表示しなければ使わない）
+
+
 def idle(**kw) -> dict:
     d = {"v": 1, "runId": "", "mode": "stopwatch", "status": "idle", "subject": "", "memo": "",
-         "anchor": 0, "elapsed": 0, "duration": 0, "phase": "work", "round": 1, "pomo": None,
+         "anchor": 0, "elapsed": 0, "duration": 0, "phase": "work", "round": 1, "pomo": None, "exam": None,
          "segStart": 0, "rev": 0, "by": ""}
     d.update(kw)
     return d
@@ -70,20 +76,39 @@ def session_of(st: dict, el: int, now: int) -> dict:
     """ウェブの sessionOf と同じ。記録（logs の items.{id}）の1件"""
     kind = st.get("mode")
     rnd = st.get("round") or 1
+    if kind == "pomodoro":
+        tag = f"🍅 {rnd}回目"
+    elif kind == "exam":
+        tag = f"📝 本番 {(st.get('exam') or {}).get('start', '')}〜・{round((st.get('duration') or 0) / MIN)}分"
+    else:
+        tag = ""
     return {"id": f"t_{st['runId']}_{rnd}", "start": st.get("segStart") or (now - el), "end": now, "ms": round(el),
-            "kind": kind, "subject": st.get("subject") or "",
-            "tag": f"🍅 {rnd}回目" if kind == "pomodoro" else "", "note": st.get("memo") or ""}
+            "kind": kind, "subject": st.get("subject") or "", "tag": tag, "note": st.get("memo") or ""}
 
 
-def t_start(st, now, mode, subject="", minutes=None, pomo=None, memo="", timer_min=30):
+def exam_clock(st: dict, now: int) -> tuple[int, int]:
+    """過去問：いまの「本番の時刻」（時, 分）。本当は10時でも、exam.start が 9:00 なら 9:00 から進む"""
+    ex = st.get("exam") or {}
+    h, m = (int(x) for x in (ex.get("start") or "09:00").split(":"))
+    dur = st.get("duration") or 0
+    el = min(dur, elapsed(st, now)) if dur else elapsed(st, now)
+    t = (h * 60 + m) * MIN + el
+    return (t // (60 * MIN)) % 24, (t // MIN) % 60
+
+
+def t_start(st, now, mode, subject="", minutes=None, pomo=None, memo="", timer_min=30, exam_start=None, exam_min=60):
+    """mode: stopwatch / timer / pomodoro / exam。exam は minutes（なければ exam_min）分、exam_start（"09:00"）から進む時計
+    いまの計測が running なら何もしない（新しく始めたいときは、先に park で置いておく）"""
     if st.get("status") == "running":
         return None, None
     pomo = dict(pomo or DEFAULT_POMO)
     duration = (round((minutes or timer_min) * MIN) if mode == "timer"
-                else pomo["work"] * MIN if mode == "pomodoro" else 0)
+                else pomo["work"] * MIN if mode == "pomodoro"
+                else round((minutes or exam_min) * MIN) if mode == "exam" else 0)
+    exam = {"start": exam_start or "09:00", "face": random.choice(EXAM_FACES)} if mode == "exam" else None
     return idle(runId=new_run_id(now), mode=mode, status="running", subject=subject, memo=memo.strip(),
                 anchor=now, elapsed=0, segStart=now, duration=duration, phase="work", round=1,
-                pomo=pomo if mode == "pomodoro" else None), None
+                pomo=pomo if mode == "pomodoro" else None, exam=exam), None
 
 
 def t_pause(st, now):
@@ -140,7 +165,7 @@ def t_finish(st, now, skip=False):
     rec = session_of(st, el, now) if (st.get("phase") == "work" and el >= MIN) else None
     if st.get("mode") != "pomodoro":
         return idle(mode=st.get("mode"), subject=st.get("subject"), status="done", runId=st.get("runId"),
-                    duration=st.get("duration"), elapsed=st.get("duration")), rec
+                    duration=st.get("duration"), elapsed=st.get("duration"), exam=st.get("exam")), rec
     p = st.get("pomo") or DEFAULT_POMO
     rounds = p.get("rounds") or 4
     phase = st.get("phase")
@@ -163,25 +188,69 @@ def t_finish(st, now, skip=False):
             "segStart": 0, "duration": p["work"] * MIN}, None
 
 
+# ---- 📂 途中のセッション（live/sessions の items.{runId}）。ウェブの Timer.swap / discard と同じ ----
+def is_active(st: dict) -> bool:
+    return st.get("status") in ("running", "paused")
+
+
+def park_of(st: dict, now: int) -> dict:
+    """置いておく形：止めた（paused）ままにする。parkedAt を付ける"""
+    el = max(0, now - st["anchor"]) if st.get("status") == "running" else (st.get("elapsed") or 0)
+    c = {k: v for k, v in st.items() if k not in ("local", "rev", "by", "at")}
+    c.update(status="paused", elapsed=el, anchor=0, parkedAt=now)
+    return c
+
+
+def t_swap(st: dict, items: dict, now: int, sid: str | None):
+    """sid なし：いまの計測を置いておく（いまは idle に）。sid あり：置いておいたものを、いまの計測にする（いまの計測は置いておく）
+    返り値：(次の live/timer or None, sessions の items に merge する差分（None は消す）)"""
+    if sid and sid not in items:
+        return None, None
+    if not is_active(st) and not sid:
+        return None, None
+    upd = {}
+    if is_active(st):
+        upd[st["runId"]] = park_of(st, now)
+    nxt = idle(mode=st.get("mode"), subject=st.get("subject"))
+    if sid:
+        nxt = idle(**{k: v for k, v in items[sid].items() if k != "parkedAt"})
+        upd[sid] = None
+    return nxt, upd
+
+
+def parked_record(it: dict) -> dict | None:
+    """置いておいたものを「終わって記録」：1分以上の集中なら記録（終わりは置いた時刻）"""
+    el = min(it.get("duration") or float("inf"), it.get("elapsed") or 0)
+    if it.get("phase") == "work" and el >= MIN:
+        return session_of(it, el, it.get("parkedAt") or int(time.time() * 1000))
+    return None
+
+
 def month_of(ms: int) -> str:
     """記録を入れる月（はじめの時刻の日本時間の月）"""
     return datetime.fromtimestamp(ms / 1000, JST).strftime("%Y-%m")
 
 
 # ================================================================
-# Firestore とのつなぎ（firebase-admin）
+# Firestore とのつなぎ（google-cloud-firestore。db を渡す＝Google ログイン、渡さない＝firebase-admin）
 # ================================================================
 class StudySync:
-    def __init__(self, sa_path=SA_PATH, uid=UID, device=DEVICE, on_change=None):
-        import firebase_admin
-        from firebase_admin import credentials, firestore
+    def __init__(self, db=None, sa_path=SA_PATH, uid=UID, device=DEVICE, on_change=None, on_parked=None):
+        from google.cloud import firestore
         self.fs = firestore
-        if not firebase_admin._apps:
-            firebase_admin.initialize_app(credentials.Certificate(sa_path))
-        self.db = firestore.client()
+        if db is None:
+            import firebase_admin
+            from firebase_admin import credentials, firestore as admin_fs
+            if not firebase_admin._apps:
+                firebase_admin.initialize_app(credentials.Certificate(sa_path))
+            db = admin_fs.client()
+        self.db = db
         self.uid, self.device = uid, device
         self.user = self.db.document(f"susuru_study/{uid}")
         self.live = self.user.collection("live").document("timer")
+        self.sessions = self.user.collection("live").document("sessions")
+        self.parked = {}            # 📂 途中のセッション（runId → 置いた文書）
+        self.on_parked = on_parked  # on_parked(parked)：数が変わったら読み上げるなど
         self.state = idle()
         self.settings = {}
         self.offset = 0            # サーバー時刻 − Pi の時刻。NTP で合っていれば 0 のまま
@@ -189,6 +258,7 @@ class StudySync:
         self.on_change = on_change  # on_change(old, new)：鳴らす・読み上げるのに使う
         self._load_settings()
         self.live.on_snapshot(self._on_snap)
+        self.sessions.on_snapshot(self._on_parked)
 
     def now(self) -> int:
         return int(time.time() * 1000) + self.offset
@@ -220,6 +290,15 @@ class StudySync:
                 self.on_change(old, new)
             except Exception as e:  # noqa: BLE001
                 print("on_change:", e)
+
+    def _on_parked(self, docs, changes, read_time):
+        d = docs[0].to_dict() if docs and docs[0].exists else None
+        self.parked = (d or {}).get("items") or {}
+        if self.on_parked:
+            try:
+                self.on_parked(self.parked)
+            except Exception as e:  # noqa: BLE001
+                print("on_parked:", e)
 
     def apply(self, fn):
         """fn(いまの文書, now) → (次の文書 or None, 記録 or None)。トランザクションで1回だけ通る"""
@@ -253,6 +332,49 @@ class StudySync:
         return self.apply(lambda st, now: t_start(st, now, mode, subject, minutes, self.pomo, memo,
                                                   self.settings.get("timerMin") or 30))
 
+    def exam(self, minutes=None, start="09:00", subject="", memo=""):
+        """過去問：「9時からの過去問 60分」"""
+        return self.apply(lambda st, now: t_start(st, now, "exam", subject, minutes, None, memo,
+                                                  exam_start=start or self.settings.get("examStart") or "09:00",
+                                                  exam_min=self.settings.get("examMin") or 60))
+
+    def swap(self, sid=None):
+        """📂 sid なし＝いまの計測を置いておく。sid あり＝置いておいたものに戻す（いまの計測は置いておく）。2つの文書を1つのトランザクションで"""
+        out = {}
+
+        @self.fs.transactional
+        def run(tx):
+            ls, ss = self.live.get(transaction=tx), self.sessions.get(transaction=tx)
+            cur = idle(**{k: v for k, v in (ls.to_dict() or {}).items() if k != "at"}) if ls.exists else idle()
+            items = ((ss.to_dict() or {}).get("items") or {}) if ss.exists else {}
+            nxt, upd = t_swap(cur, items, self.now(), sid)
+            out["next"] = nxt
+            if nxt is None:
+                return
+            nxt = {k: v for k, v in nxt.items() if k != "local"}
+            nxt.update(rev=(cur.get("rev") or 0) + 1, by=self.device, v=1, at=self.fs.SERVER_TIMESTAMP)
+            self._last_write = int(time.time() * 1000)
+            tx.set(self.live, nxt)
+            tx.set(self.sessions, {"items": {k: (self.fs.DELETE_FIELD if v is None else v) for k, v in upd.items()},
+                                   "at": self.fs.SERVER_TIMESTAMP}, merge=True)
+
+        run(self.db.transaction())
+        return out.get("next")
+
+    def park(self):              return self.swap(None)
+    def restore(self, sid):      return self.swap(sid)
+
+    def discard(self, sid, save=True):
+        """置いておいたものを終わらせる（save=True なら1分以上の集中を記録）"""
+        it = self.parked.get(sid)
+        if not it:
+            return None
+        rec = parked_record(it) if save else None
+        self.sessions.set({"items": {sid: self.fs.DELETE_FIELD}}, merge=True)
+        if rec:
+            self.write_log(rec)
+        return rec
+
     def pause(self):          return self.apply(t_pause)
     def resume(self):         return self.apply(t_resume)
     def anki_go(self):        return self.apply(t_anki_go)
@@ -280,10 +402,16 @@ class StudySync:
 def speak_for(old: dict, new: dict) -> str | None:
     """文書が変わったときに、スピーカーが言うこと（なければ None）。鳴らすのはこれを見て"""
     if old.get("runId") != new.get("runId") and new.get("status") == "running":
+        if new.get("mode") == "exam":
+            ex = new.get("exam") or {}
+            h, m = (int(x) for x in (ex.get("start") or "09:00").split(":"))
+            return f"過去問を始めます。本番は{h}時{f'{m}分' if m else ''}から、{round((new.get('duration') or 0) / MIN)}分です"
         return {"stopwatch": "ストップウォッチを始めました", "timer": "タイマーを始めました",
                 "pomodoro": "ポモドーロを始めます。集中しましょう"}.get(new.get("mode"))
     if new.get("status") == "done" and old.get("status") != "done":
-        return "時間です"
+        return "試験時間おわりです。手を止めてください" if new.get("mode") == "exam" else "時間です"
+    if old.get("runId") and new.get("runId") != old.get("runId") and new.get("status") == "paused":
+        return "置いておいたセッションに戻しました。つづけてと言うと、再開します"
     if new.get("mode") == "pomodoro" and old.get("phase") != new.get("phase") and old.get("runId") == new.get("runId"):
         p = new.get("pomo") or DEFAULT_POMO
         return {"short": f"おつかれさま。{p['short']}分休けいです",
