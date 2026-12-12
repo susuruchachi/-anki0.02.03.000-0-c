@@ -32,7 +32,7 @@ main { max-width: 720px; margin: 0 auto; padding: 14px; }
 
 /* ⏱ 計測 */
 .subject { display: flex; align-items: center; gap: 8px; justify-content: center; color: var(--text2); }
-.ring { --p: 0; width: min(78vw, 300px); aspect-ratio: 1; margin: 18px auto 10px; border-radius: 50%; display: grid; place-items: center;
+.ring { cursor: pointer; -webkit-user-select: none; user-select: none; --p: 0; width: min(78vw, 300px); aspect-ratio: 1; margin: 18px auto 10px; border-radius: 50%; display: grid; place-items: center;
   background: conic-gradient(var(--primary) calc(var(--p) * 1%), var(--bg3) 0); position: relative; }
 .ring::before { content: ''; position: absolute; inset: 10px; border-radius: 50%; background: var(--bg); }
 .clock { position: relative; font-family: 'JetBrains Mono', ui-monospace, monospace; font-size: clamp(40px, 14vw, 64px); font-weight: 700; letter-spacing: 1px; }
@@ -150,3 +150,29 @@ textarea { width: 100%; background: var(--bg); color: var(--text); border: 1px s
 
 .memo { display: block; width: 100%; max-width: 360px; margin: 8px auto 0; text-align: center; }
 .row .did { font-size: 13px; margin-top: 3px; white-space: pre-wrap; word-break: break-word; }
+
+/* ★【1.7.0】📝 過去問モードのアナログ時計 */
+.analog-wrap { position: relative; width: min(84vw, 320px); margin: 14px auto 6px; text-align: center; }
+.analog { width: 100%; aspect-ratio: 1; display: block; }
+.analog .face { fill: #fff; stroke: #222; stroke-width: 3; }
+.analog .tick { stroke: #222; stroke-width: 1.2; }
+.analog .tick.h { stroke-width: 3.2; }
+.analog .num { font: 600 15px 'Times New Roman', serif; fill: #111; text-anchor: middle; dominant-baseline: central; }
+.analog .hand { stroke: #111; stroke-linecap: round; }
+.analog .hand.s { stroke: #d33; stroke-width: 1.4; }
+.analog .pin { fill: #111; }
+.exam-info { color: var(--text2); font-size: 13.5px; margin: 6px 0 0; }
+.exam-full-btn { position: absolute; top: 0; right: 0; padding: 4px 9px; font-size: 16px; }
+.exam-opts label { display: inline-flex; align-items: center; gap: 4px; }
+.exam-opts input[type=time] { width: auto; }
+body.exam-full .analog-wrap { position: fixed; inset: 0; z-index: 50; width: auto; margin: 0; background: var(--bg); display: flex; flex-direction: column; align-items: center; justify-content: center; }
+body.exam-full .analog { width: min(94vw, 88vh); }
+/* 📂 途中のセッション */
+.parked { margin: 10px 0 4px; border: 1px solid var(--border); border-radius: 12px; padding: 8px 10px; background: var(--bg2); }
+.parked h4 { margin: 2px 0 6px; font-size: 13.5px; }
+.parked .p-row { display: flex; align-items: center; gap: 8px; padding: 6px 0; border-top: 1px solid var(--border); }
+.parked .p-row:first-of-type { border-top: 0; }
+.parked .p-row .grow { flex: 1; min-width: 0; }
+.parked .p-row .sub { color: var(--text2); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.parked .p-row button { padding: 6px 10px; font-size: 13px; }
+.analog { cursor: pointer; }

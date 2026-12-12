@@ -1,7 +1,12 @@
 # すする学習 ⇄ AIY スピーカー：タイマー・ストップウォッチの同期の設計
 
 この文書は、すする学習（`study/`）のタイマー・ストップウォッチ・ポモドーロを、管理者の自作 AIY スピーカー（Raspberry Pi + Google AIY Voice Kit）とそろえるための約束ごとです。
-2026-12-11 時点（すする学習 1.6.0・すするanki 0.04.88）で、**すする学習の側（ウェブ・iOS/Android アプリの中のページ）はこの約束どおりに作ってあります**。スピーカーの側のコードはまだありません。スピーカーを作るときは、この文書と `docs/aiy/` だけを見れば作れるように書いています。
+2026-12-12 時点（すする学習 1.7.0・すするanki 0.04.88）で、**すする学習の側（ウェブ・iOS/Android アプリの中のページ）はこの約束どおりに作ってあります**。スピーカーは Google ログインでつないでいます（6章）。
+
+**1.7.0 で増えたもの**（スピーカーも対応してほしいもの）：
+- 📝 **過去問モード**：`mode: "exam"` と `exam: {start, face}`（2章・4章）。タイマーと同じ動きで、本番の時刻（例：本当は10時でも 9:00）から進むアナログ時計を出す
+- 📂 **途中のセッション**：いまの計測を「置いておいて」別に始められる。置いたものは新しい文書 `susuru_study/{uid}/live/sessions`（2章の2）。操作 `park`・`restore`・`discard`（4章）
+- ウェブは押したらすぐ自分の画面を動かし、トランザクションは後から追いつく（スピーカーは今まで通りトランザクションで書けばよい）スピーカーを作るときは、この文書と `docs/aiy/` だけを見れば作れるように書いています。
 
 - **Python の見本**：`docs/aiy/susuru_study_sync.py`（この文書の4章・5章をそのまま Python にしたもの。状態の変え方は Firebase なしの関数なので、そのままテストできる）
 - **ほかの開発セッションに渡す依頼文**：`docs/aiy/README.md`
@@ -31,7 +36,7 @@
 |---|---|---|
 | `v` | number | 形の版。いまは `1` |
 | `runId` | string | 1回の計測（「はじめる」を押してから、やめるまで）の ID。記録の ID に使う |
-| `mode` | `"stopwatch"` / `"timer"` / `"pomodoro"` | 種類 |
+| `mode` | `"stopwatch"` / `"timer"` / `"pomodoro"` / `"exam"` | 種類。`exam`＝📝 過去問（1.7.0〜。動きはタイマーと同じ） |
 | `status` | `"idle"` / `"running"` / `"paused"` / `"done"` | `idle`=何もしていない、`done`=タイマーが鳴り終わって「OK」待ち |
 | `subject` | string | 科目（例：英語） |
 | `memo` | string | 何をするか（例：英単語 p.30〜45）。記録の `note` に入る。無くてもよい。**計測の途中でも書きかえられる**（下の `memo` 操作） |
@@ -41,6 +46,7 @@
 | `phase` | `"work"` / `"short"` / `"long"` / `"anki"` | ポモドーロの段階（ほかの種類はいつも `work`） |
 | `round` | number | ポモドーロの何周目か（1から。セットをまたいでも数えつづける） |
 | `pomo` | `{work, short, long, rounds, anki}` または `null` | ポモドーロの設定（分）。始めたときのものを持つ。`rounds` 周で1セット。`anki` が `false` でなければ、セットのあとに `anki` の段階 |
+| `exam` | `{start, face}` または `null` | 過去問のときだけ。`start`＝本番の開始時刻 `"HH:MM"`（例 `"09:00"`。実際の時刻ではなく、試験に合わせた仮の時刻）。`face`＝文字盤の数字 `"arabic"`（1〜12）/ `"roman"`（I〜XII）/ `"none"`（なし）。始めるたびにランダム。スピーカーは時計を出さなければ `face` は使わない |
 | `segStart` | number (ms) | 今の段階を始めたサーバー時刻（記録の「はじめ」） |
 | `rev` | number | 書きかえるたびに +1 |
 | `by` | string | 最後に書いた端末。ウェブは `web-xxxx`、スピーカーは **`aiy-` で始める**（例 `aiy-living`） |
@@ -48,12 +54,23 @@
 
 文書が無いときは `status: "idle"` と同じ。
 
+### 2の2. 📂 途中のセッション：`susuru_study/{uid}/live/sessions`（1.7.0〜）
+
+```
+{ items: { "{runId}": { …live/timer と同じ形…, status: "paused", anchor: 0, elapsed: 置いたときの経過, parkedAt: 置いたサーバー時刻 } }, at }
+```
+
+- 置いたものは**止めた（paused）まま**。`rev`・`by`・`at` は入れない
+- 置く・戻すは、`live/timer` とこの文書の**2つを1つのトランザクションで**書く（`items` は merge、消すときは `DELETE_FIELD`）
+- ウェブは計測の画面の下に「📂 途中のセッション」として出す（「▶ 戻す」「⋯」→「終わって記録」「記録せずに消す」）
+
 ### 表示のしかた
 
 ```
 経過    = status == running ? (サーバー時刻 − anchor) : elapsed
 残り    = duration − 経過              （timer・pomodoro の work/short/long）
 出す数字 = mode が stopwatch か phase が anki → 経過、それ以外 → 残り
+本番の時刻（exam） = exam.start ＋ min(経過, duration)    例：start 09:00、経過 17分 → 9:17
 ```
 
 ## 3. 時計のずれ（サーバー時刻）
@@ -102,13 +119,17 @@ work(1) → short → [paused] work(2) → short → [paused] work(3) → short 
 | `skip`（次へ・anki を終わった） | `status != idle` | `finish` と同じ（時間の条件なし。経過は `min(duration, 今の経過)`） |
 | `ok` | `status == done` | `idle`（`mode`・`subject` は残す） |
 | `memo(text)` | `status != idle` かつ `memo` が変わる | `memo` だけ変える |
+| `start("exam", subject, minutes, start)` | `status != running` | timer と同じ（`duration`＝分×60000）。`exam = {start: "09:00" など, face: ランダム}` |
+| `park`（置いておいて、別に始める） | `status` が running か paused | `sessions.items[runId]` ＝ いまの文書を paused にしたもの（`elapsed`＝その時の経過、`anchor=0`、`parkedAt=now`）。`live/timer` は `idle`（`mode`・`subject` は残す） |
+| `restore(id)`（▶ 戻す） | `sessions.items[id]` がある | いまが running/paused なら、それを `park` と同じく置く。`live/timer` ＝ `items[id]`（`parkedAt` を除く。paused のまま。「つづけて」で再開）。`items[id]` は消す |
+| `discard(id, save)`（置いたものを終わらせる） | `items[id]` がある | `items[id]` を消す。`save` で `phase==work`・経過1分以上なら記録（`end`＝`parkedAt`） |
 | `ankiGo`（すするanki を開く） | `phase == anki` | `status=running`、`anchor = now − elapsed`、`segStart` が0なら `now`。スピーカーからは「すするanki始めた」で呼ぶとよい（開くのはスマホで） |
 
 `finish` / `skip` の次の文書：
 
 | いま | 次 | 記録 |
 |---|---|---|
-| timer | `idle` の形で `status=done`、`elapsed=duration`（`mode`・`subject`・`runId`・`duration` は残す） | 1分以上なら書く |
+| timer・exam | `idle` の形で `status=done`、`elapsed=duration`（`mode`・`subject`・`runId`・`duration`・`exam` は残す） | 1分以上なら書く（exam は `kind:"exam"`、`tag:"📝 本番 09:00〜・60分"`） |
 | pomodoro `work`、`round % rounds != 0` | `short`、running、`anchor=now`、`duration=short分` | 書く |
 | pomodoro `work`、`round % rounds == 0`、anki あり | `anki`、paused、`anchor=0`、`elapsed=0`、`segStart=0`、`duration=0` | 書く |
 | pomodoro `work`、`round % rounds == 0`、anki なし | `long`、running | 書く |
@@ -255,6 +276,11 @@ def loop():
 | 「すするanki 終わった」 | anki の段階で `skip()` |
 | 「やることは英単語」 | `set_memo("英単語")` |
 | 「やめる」「記録しないで」 | `stop(save=False)` |
+| 「9時からの過去問 60分」「過去問 50分」 | `exam(minutes=60, start="09:00")`（時刻を言わなければ設定の `examStart`、なければ 9:00） |
+| 「いま何時？」（過去問のとき） | 本番の時刻（`exam_clock`）を読み上げ：「本番の時計で9時17分です」 |
+| 「置いておいて」「別のを始める」 | `park()` |
+| 「さっきのに戻して」「英語のに戻して」 | `restore(id)`（`parkedAt` が新しいもの、または科目が合うもの） |
+| 「置いてあるのは？」 | `parked` の数と科目を読み上げ |
 
 ### スピーカーが鳴らすとき
 
@@ -262,12 +288,14 @@ def loop():
 - 休けいが終わった：「休けいおわり。つづけてと言うと、次の集中を始めます」
 - 1セット終わった（`anki` に入った）：「1セット終わりました。すするankiで週間プランの続きをしましょう」
 - タイマー（`done`）：アラーム音
+- 過去問（`exam` が `done`）：「試験時間おわりです。手を止めてください」。本番と同じように、終わる5分前に「あと5分です」と言うとよい
+- 置いたセッションに戻った：「置いておいたセッションに戻しました。つづけてと言うと、再開します」
 
 ### 読むと便利なもの（スピーカーは読むだけ）
 
 | 場所 | 中身 | 使いみち |
 |---|---|---|
-| `susuru_study/{uid}` の `settings` | `subjects`（科目の一覧）、`pomo`（`{work, short, long, rounds, anki?}` 分）、`timerMin` | 「英語のポモドーロ」の科目の聞き取り、ポモドーロ・タイマーの初期値。`pomo.anki` が無いときは「あり」 |
+| `susuru_study/{uid}` の `settings` | `subjects`（科目の一覧）、`pomo`（`{work, short, long, rounds, anki?}` 分）、`timerMin`、`examStart`（過去問の本番の開始 `"HH:MM"`）、`examMin`（過去問の分） | 「英語のポモドーロ」の科目の聞き取り、ポモドーロ・タイマーの初期値。`pomo.anki` が無いときは「あり」 |
 | `susuru_study/{uid}/meta/plans` の `items.{id}` | 目標 `{type:"goal", subject, minutes, days:[0-6]}`、予定 `{type:"slot", subject, minutes, date:"YYYY-MM-DD", start:"HH:MM", repeat, days, skip:[日付], note}`。`del:true` は消したもの | 「今日の予定は？」「今日あと何分？」 |
 | `susuru_study/{uid}/meta/anki` | `{at, plans:[{id, root, week, tasks:[{key, title, sub, done, progress, locked, upcoming, optional, overdue}]}], streak:{cur, best, doneToday, total, todayCount}}`（すするanki が書く） | 「すするankiの残りは？」「連続何日？」 |
 | `susuru_study/{uid}/logs/{YYYY-MM}` | 5章の記録 | 「今日は何分勉強した？」（日本時間のその日に `start` がある、`del` でないものの `ms` の合計） |
@@ -283,6 +311,8 @@ def loop():
 5. ネットを切ったスピーカーが戻ったとき、古い状態で上書きしない（必ずトランザクションで読み直してから書く）
 6. スピーカーで「何するの？」→「英単語」と答えて `memo` を変える → スマホの「✏️ 何をする？」が同じになる
 7. 1セット終わって `anki` の段階になる → スマホで「すするankiで週間プランの続き」→ スピーカーで「すするanki終わった」→ 長い休けいになり、`kind:"anki"` の記録が1件入る
+8. スピーカーで「過去問 60分」→ スマホにアナログ時計が出て、9:00 から進む。60分で鳴って、`kind:"exam"` の記録が1件入る
+9. スマホでストップウォッチ中に「📂 置いておいて、別に始める」→ スピーカーの「置いてあるのは？」で1件。スピーカーで「さっきのに戻して」→ スマホが同じ経過の paused になる
 
 ## 8. これから変えるときの約束
 

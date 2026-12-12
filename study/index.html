@@ -64,10 +64,23 @@ html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
       <button data-mode="stopwatch">⏱ ストップウォッチ</button>
       <button data-mode="timer">⏲ タイマー</button>
       <button data-mode="pomodoro">🍅 ポモドーロ</button>
+      <button data-mode="exam">📝 過去問</button>
     </div>
     <label class="subject">科目 <select id="tSubject"></select></label>
     <input id="tMemo" class="memo" list="tMemoList" placeholder="✏️ 何をする？（例：英単語 p.30〜45）"><datalist id="tMemoList"></datalist>
     <div class="ring" id="tRing"><div class="clock idle" id="tClock">00:00</div></div>
+    <!-- 📝 過去問モード：本番の時計に合わせたアナログ時計（仮の開始時刻から進む。文字盤の数字はアラビア・ローマ・なしからランダム） -->
+    <div class="analog-wrap" id="tAnalogWrap" hidden>
+      <svg class="analog" id="tAnalog" viewBox="-110 -110 220 220" aria-label="アナログ時計"></svg>
+      <p class="exam-info" id="tExamInfo"></p>
+      <button class="exam-full-btn" id="tExamFull" title="大きく">⛶</button>
+    </div>
+    <div id="tExamOpts" class="timer-opts exam-opts" hidden>
+      <label>はじまり（本番の時刻）<input type="time" id="tExamStart" value="09:00"></label>
+      <label>試験時間 <input type="number" id="tExamMin" min="1" value="60"> 分</label>
+      <span id="tExamPresets"><button data-min="40">40</button><button data-min="50">50</button><button data-min="60">60</button><button data-min="80">80</button><button data-min="90">90</button><button data-min="120">120</button></span>
+      <label class="check"><input type="checkbox" id="tExamLeft" checked> 残り時間も出す</label>
+    </div>
     <p class="pomo-info" id="tPomoInfo" hidden></p>
     <div id="tTimerOpts" class="timer-opts" hidden>
       <input type="number" id="tMinutes" min="1" value="30"> 分
@@ -88,7 +101,10 @@ html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
     <div class="ctrl sub">
       <button id="tSkip" hidden>⏭ 次へ</button>
       <button id="tReset" hidden>✕ 記録せずにやめる</button>
+      <button id="tPark" hidden>📂 置いておいて、別に始める</button>
     </div>
+    <!-- 📂 途中のセッション（置いておいたもの。ほかの端末・AIY スピーカーとそろう：live/sessions） -->
+    <div id="tParked" class="parked" hidden></div>
     <p class="live" id="liveBadge"></p>
   </section>
 
