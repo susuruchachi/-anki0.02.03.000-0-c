@@ -9,7 +9,7 @@
 //  ・iPad など：ペン（Apple Pencil など）で書くと「✏️ ペンだけ」になり、指では書かない（手のひらが触れても線が出ない）。✋ で指でも書けるように戻せる
 //  ・問題が変わるとその問題のノートに切りかわる。開いたままにしておける（画面を変えたら閉じる）。対戦中は出さない
 //  ・座標は紙の幅を1とした割合で持つ（端末・向きが変わっても同じ形で出る）
-//  ・【0.04.91】2本指でつまむとズーム、2本指で動かすと移動、2本指で2回たたくと元の大きさ（🔍％のボタンでも戻る）
+//  ・【0.04.91】2本指でつまむとズーム、2本指で動かすと移動、🔍％のボタンで元の大きさ。2本指で2回たたくと1つ取り消す（0.04.92〜）
 //    ペンだけのときは、1本の指・手のひらでは何も起きない。ペンで書いている間の指は使わない
 //  ・【0.04.91】カードの一覧からも開ける（長押しのメニューの「✍️ 手書きノート」、保存したノートがあるカードの「✍️ ノート N」）
 // ================================================================
@@ -83,7 +83,7 @@ function inkBuild() {
         <button type="button" class="chip ink-tool" onclick="inkRedo()" title="やり直す">↷</button>
         <button type="button" class="chip ink-tool" onclick="inkClear()" title="このノートを全部消す">🧹</button>
         <button type="button" class="chip ink-tool" id="inkPenOnly" onclick="inkTogglePenOnly()"></button>
-        <button type="button" class="chip ink-tool" id="inkZoom" onclick="inkResetView()" title="元の大きさに戻す（2本指で2回たたいても戻ります）" style="display:none"></button>
+        <button type="button" class="chip ink-tool" id="inkZoom" onclick="inkResetView()" title="元の大きさに戻す" style="display:none"></button>
         <button type="button" class="chip ink-tool" onclick="inkToggleTall()" title="ノートの大きさ" id="inkTall"></button>
         <button type="button" class="chip ink-tool" onclick="inkClose()" title="閉じる">✕</button></span>
     </div>
@@ -346,8 +346,8 @@ function inkTouchUp(e) {
   _inkTouches.delete(e.pointerId);
   const g = _inkGest;
   if (was === 2 && g && g.n === 2) {
-    // 2本指で軽くたたいた → 2回続けたら元の大きさに戻す
-    if (!g.moved && Date.now() - g.t < 350) { const now = Date.now(); if (now - _inkLastTap < 500) { _inkLastTap = 0; inkResetView(); } else _inkLastTap = now; }
+    // 2本指で軽くたたいた → 2回続けたら、書いたものを1つ取り消す（【0.04.92】前は元の大きさに戻していた）
+    if (!g.moved && Date.now() - g.t < 350) { const now = Date.now(); if (now - _inkLastTap < 500) { _inkLastTap = 0; inkUndo(); } else _inkLastTap = now; }
   }
   if (_inkTouches.size) { _inkGest = null; inkGestStart(); if (_inkGest) _inkGest.moved = true; }
   else { _inkGest = null; _inkLock = false; }
