@@ -231,10 +231,14 @@ public class MainActivity extends Activity {
         runOnUiThread(() -> web.evaluateJavascript(js, null));
     }
 
-    private void openInApp(Uri u) {
+    private void openInApp(Uri u) { openInApp(u, null); }
+    // ★【0.04.89】ctx：🔎 調べもの から開くときの問題のカード（JSON。履歴を問題ごとに残す）。null ならふつうのリンク（日付ごと）
+    private void openInApp(Uri u, String ctx) {
         String sc = u.getScheme();
         if ("http".equals(sc) || "https".equals(sc)) {
-            startActivity(new Intent(this, BrowserActivity.class).putExtra(BrowserActivity.EXTRA_URL, u.toString()));
+            Intent i = new Intent(this, BrowserActivity.class).putExtra(BrowserActivity.EXTRA_URL, u.toString());
+            if (ctx != null) i.putExtra(BrowserActivity.EXTRA_CTX, ctx);
+            startActivity(i);
             return;
         }
         try { startActivity(new Intent(Intent.ACTION_VIEW, u)); } catch (ActivityNotFoundException e) { toast("開けるアプリがありません"); }
@@ -494,6 +498,8 @@ public class MainActivity extends Activity {
             if (on) StudyAudioService.start(MainActivity.this, title); else StudyAudioService.stop(MainActivity.this);
         }
         @JavascriptInterface public void openInApp(String url) { runOnUiThread(() -> MainActivity.this.openInApp(Uri.parse(url))); }
+        // ★【0.04.89】🔎 調べもの から（履歴を問題ごとに残す。ctx は {k:"look",cid,cq,cp:[フォルダー…],q} の JSON）
+        @JavascriptInterface public void openInAppLook(String url, String ctx) { runOnUiThread(() -> MainActivity.this.openInApp(Uri.parse(url), ctx)); }
         @JavascriptInterface public void openExternal(String url) {
             try { startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url))); } catch (Exception e) { toast("開けるアプリがありません"); }
         }
