@@ -196,6 +196,27 @@ h2 { font-size: 1.4rem; font-weight: 700; margin-bottom: 20px; display: flex; al
 .look-hit-a { color: var(--text2); font-size: 0.9rem; margin-top: 2px; white-space: pre-wrap; }
 .look-hit-n { margin-top: 2px; white-space: pre-wrap; }
 .look-memo { resize: vertical; min-height: 84px; }
+/* ★【0.04.90】✍️ 手書きノート（ink.js）：画面の下半分 */
+.ink-panel { position: fixed; left: 0; right: 0; bottom: 0; height: calc(var(--app-h, 100vh) * 0.5); z-index: 1200; display: none; flex-direction: column; background: var(--bg2); border-top: 2px solid var(--primary); box-shadow: 0 -6px 20px rgba(0,0,0,.3); padding-bottom: env(safe-area-inset-bottom); }
+body.ink-tall .ink-panel { height: calc(var(--app-h, 100vh) * 0.68); }
+.ink-panel.show { display: flex; }
+html.kb-open .ink-panel { display: none; }
+body.ink-open .screen.active { padding-bottom: calc(var(--app-h, 100vh) * 0.5 + 16px); }
+body.ink-open.ink-tall .screen.active { padding-bottom: calc(var(--app-h, 100vh) * 0.68 + 16px); }
+html.kb-open body.ink-open .screen.active { padding-bottom: 30px; }
+.ink-bar { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 4px 8px; padding: 6px 8px 0; }
+.ink-bar2 { padding-bottom: 6px; }
+.ink-group { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+.ink-tabs { flex: 1; min-width: 0; }
+.ink-color { width: 28px; height: 28px; border-radius: 50%; background: var(--ink); border: 2px solid var(--border); cursor: pointer; padding: 0; }
+.ink-color.on { border-color: var(--text); box-shadow: 0 0 0 2px var(--primary); transform: scale(1.1); }
+.ink-tool { padding: 4px 8px; min-width: 34px; justify-content: center; }
+.ink-tool.on, .ink-tab.on, .ink-btn.on { border-color: var(--primary); background: var(--primary); color: #fff; }
+.ink-tab { padding: 3px 8px; font-size: 0.8rem; }
+.ink-auto { display: inline-flex; align-items: center; gap: 3px; cursor: pointer; }
+.ink-paper { position: relative; flex: 1; min-height: 0; margin: 0 8px 8px; border-radius: 10px; overflow: hidden; background: #fffef8; background-image: linear-gradient(rgba(30,102,245,.08) 1px, transparent 1px); background-size: 100% 28px; }
+.ink-paper canvas { position: absolute; inset: 0; touch-action: none; display: block; -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
+.ink-for { position: absolute; left: 8px; bottom: 4px; color: #888; pointer-events: none; }
 .drill-app { width: 100%; max-width: 560px; margin: 0 auto; }
 .drill-top { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 4px 8px; margin-bottom: 4px; }
 .drill-word { font-size: 1.7rem; font-weight: 800; color: var(--text); word-break: break-word; }
@@ -1047,7 +1068,7 @@ body.in-quiz .screen { padding-bottom: calc(30px + env(safe-area-inset-bottom));
       <div>
         <div class="quiz-header-status">
           <button id="btnQuizQuit" class="chip" onclick="quitQuiz()">✕ 中断</button>
-          <span style="display:flex; align-items:center; gap:8px;"><button type="button" class="chip look-btn" onclick="lookOpen()" title="🔎 調べもの（ネット・自分のカード・メモ）">🔎</button><span id="lblQuizProgress" style="font-family:'JetBrains Mono',monospace; font-weight:700;">Q 1/10</span></span>
+          <span style="display:flex; align-items:center; gap:8px;"><button type="button" class="chip look-btn" onclick="lookOpen()" title="🔎 調べもの（ネット・自分のカード・メモ）">🔎</button><button type="button" class="chip ink-btn" onclick="inkToggle()" title="✍️ 手書きノート（画面の下半分に書ける）">✍️</button><span id="lblQuizProgress" style="font-family:'JetBrains Mono',monospace; font-weight:700;">Q 1/10</span></span>
           <span id="lblQuizTimerText" style="font-family:'JetBrains Mono',monospace; font-weight:700; color:var(--primary);">--.-s</span>
         </div>
         <div class="timer-bar-bg"><div id="barTimerFill" class="timer-bar-fill"></div></div>
@@ -1896,6 +1917,7 @@ body.in-quiz .screen { padding-bottom: calc(30px + env(safe-area-inset-bottom));
 <script src="group.js"></script>
 <script src="calendar.js"></script>
 <script src="look.js"></script>
+<script src="ink.js"></script>
 <script src="main.js"></script>
 
 </body>

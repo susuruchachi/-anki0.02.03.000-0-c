@@ -788,6 +788,7 @@ function loadQuizQuestion() {
   const _timerStart = Date.now();
   const _timerBase = base;
   if (typeof lookSyncBtns === 'function') lookSyncBtns(); // ★【0.04.82】🔎 調べもの
+  if (typeof inkOnQuestion === 'function') inkOnQuestion(); // ★【0.04.90】✍️ 手書きノート
   quizTimer = setInterval(() => {
     // ★【0.04.82】🔎 調べものを開いている間は、時間を止める（開いていた分は引く）
     if (typeof lookIsOpen === 'function' && lookIsOpen()) return;
