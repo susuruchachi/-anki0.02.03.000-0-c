@@ -5,6 +5,8 @@
 //    今の問題のカードは出さない（答えが見えてしまうので）
 //  ・ネットで調べる：Google・Google 画像・英和（Weblio）・国語（Weblio）。Android のアプリでは、今あるアプリの中のブラウザ
 //    （BrowserActivity。SusuruApp.openInApp）で開く。閉じるとこの画面に戻る。ほかはブラウザの新しいタブ（iOS のアプリは Safari）
+//  ・【0.04.89】Android のアプリ（0.04.89〜）では、開いたページを問題ごとに履歴に残す（SusuruApp.openInAppLook。問題のフォルダーの道すじつき）。
+//    アプリの中のブラウザの「🕘 履歴」で、問題のフォルダーと同じ形で見られる
 //  ・メモ：今の問題のカードごとに書ける（lookMemos。端末間で同期）。次にそのカードが出たときにも出る。「📌 カードのメモに足す」で、
 //    カードのメモ（解説）の最後に足せる（自分のカード・編集できる共有カードだけ）
 //  ・最近のメモ：ほかのカードに書いたメモを新しい順に。押すと、そのカードの問題で探す
@@ -100,8 +102,23 @@ function lookWeb(kind) {
     : kind === 'ej' ? 'https://ejje.weblio.jp/content/' + e
     : kind === 'jp' ? 'https://www.weblio.jp/content/' + e
     : 'https://www.google.com/search?q=' + e;
-  if (typeof isAndroidApp === 'function' && isAndroidApp() && window.SusuruApp.openInApp) { try { window.SusuruApp.openInApp(url); return; } catch (err) {} }
+  if (typeof isAndroidApp === 'function' && isAndroidApp()) {
+    if (window.SusuruApp.openInAppLook) { try { window.SusuruApp.openInAppLook(url, JSON.stringify(lookHistoryCtx(q))); return; } catch (err) {} }
+    if (window.SusuruApp.openInApp) { try { window.SusuruApp.openInApp(url); return; } catch (err) {} }
+  }
   window.open(url, '_blank', 'noopener');
+}
+// ★【0.04.89】履歴に残す、今の問題のカードの情報（フォルダーの道すじは、いちばん上のフォルダーから）
+function lookCategoryPath(cat) {
+  const path = [];
+  let cur = cat || '', g = 0;
+  while (cur && g++ < 50 && !path.includes(cur)) { path.unshift(cur); cur = typeof getCategoryParentName === 'function' ? getCategoryParentName(cur) : null; }
+  return path.length ? path : ['未分類'];
+}
+function lookHistoryCtx(q) {
+  const c = lookOriginalCard(_lookCard);
+  if (!c) return { k: 'look', cid: 'q:' + q, cq: q, cp: ['（問題なし）'], q };
+  return { k: 'look', cid: c.id || ('q:' + lookWordOf(c)), cq: lookWordOf(c), cp: lookCategoryPath(c.category), q };
 }
 
 // ---------------- 自分のカードから探す ----------------

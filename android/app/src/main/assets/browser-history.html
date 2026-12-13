@@ -1,0 +1,187 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>履歴</title>
+<!--
+  ★【0.04.89】すするanki の Android アプリの中のブラウザ（BrowserActivity）の「🕘 履歴」の画面
+  ・データは BrowserHistory.java（この端末の中だけ）。window.BH（list / current / open / remove / clear / close）でやりとりする
+  ・🔎 問題ごと：🔎 調べもの から開いたページ。問題のフォルダーと同じ形でフォルダー分け → 問題 → 開いたページ
+  ・🔗 リンク：チャットなど、ほかの画面のリンクから開いたページ。日付ごと
+-->
+<style>
+  :root { --bg:#080C14; --panel:#141B2B; --panel2:#1B2438; --line:rgba(255,255,255,.08); --text:#E8EDF5; --sub:#8D99AE; --gold:#E3C384; --accent:#4f7cff; --red:#e0567a; }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  body { margin:0; background:var(--bg); color:var(--text); font-family: system-ui, -apple-system, "Noto Sans JP", sans-serif; font-size:15px; }
+  .tabs { position:sticky; top:0; z-index:2; background:var(--bg); padding:10px 10px 6px; border-bottom:1px solid var(--line); }
+  .tabrow { display:flex; gap:6px; }
+  .tab { flex:1; padding:9px 0; border-radius:10px; border:1px solid var(--line); background:var(--panel); color:var(--sub); font-size:14px; font-weight:bold; }
+  .tab.on { background:var(--panel2); color:var(--gold); border-color:rgba(227,195,132,.4); }
+  .search { display:flex; gap:6px; margin-top:8px; }
+  .search input { flex:1; min-width:0; padding:8px 10px; border-radius:10px; border:1px solid var(--line); background:var(--panel); color:var(--text); font-size:15px; outline:none; }
+  .btn { padding:6px 10px; border-radius:9px; border:1px solid var(--line); background:var(--panel); color:var(--text); font-size:13px; white-space:nowrap; }
+  .btn.red { color:var(--red); }
+  .wrap { padding:8px 10px 40px; }
+  .crumbs { display:flex; flex-wrap:wrap; align-items:center; gap:4px; margin:4px 0 8px; font-size:13px; color:var(--sub); }
+  .crumbs span.c { color:var(--accent); padding:2px 4px; }
+  .crumbs span.c.last { color:var(--text); font-weight:bold; }
+  .row { display:flex; align-items:center; gap:10px; padding:11px 12px; background:var(--panel); border:1px solid var(--line); border-radius:12px; margin-bottom:6px; }
+  .row .main { flex:1; min-width:0; }
+  .row .t { font-weight:bold; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .row .s { font-size:12px; color:var(--sub); margin-top:2px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .row .n { font-size:12px; color:var(--sub); white-space:nowrap; }
+  .card { background:var(--panel); border:1px solid var(--line); border-radius:12px; margin-bottom:8px; overflow:hidden; }
+  .card.hl { border-color:rgba(227,195,132,.55); }
+  .card-head { display:flex; align-items:center; gap:8px; padding:11px 12px; }
+  .card-head .q { flex:1; min-width:0; font-weight:bold; }
+  .card-head .q small { display:block; font-weight:normal; color:var(--sub); font-size:12px; margin-top:2px; }
+  .items { border-top:1px solid var(--line); }
+  .item { display:flex; align-items:center; gap:8px; padding:9px 12px; border-top:1px solid var(--line); }
+  .item:first-child { border-top:none; }
+  .item .main { flex:1; min-width:0; }
+  .item .t { font-size:14px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .item .s { font-size:11.5px; color:var(--sub); margin-top:2px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .x { flex:none; width:30px; height:30px; border-radius:8px; border:none; background:transparent; color:var(--sub); font-size:15px; }
+  .day { margin:14px 2px 6px; font-size:13px; font-weight:bold; color:var(--gold); }
+  .empty { color:var(--sub); text-align:center; padding:40px 10px; line-height:1.8; font-size:14px; }
+  .foot { display:flex; justify-content:flex-end; margin-top:14px; }
+</style>
+</head>
+<body>
+<div class="tabs">
+  <div class="tabrow">
+    <button class="tab" id="tabLook" onclick="setTab('look')">🔎 問題ごと</button>
+    <button class="tab" id="tabLink" onclick="setTab('link')">🔗 リンク</button>
+  </div>
+  <div class="search"><input id="q" type="search" placeholder="履歴を探す（題名・問題・言葉）" oninput="render()"><button class="btn" onclick="BH.close()">✕ 閉じる</button></div>
+</div>
+<div class="wrap" id="box"></div>
+<script>
+let tab = 'look', path = [], openCards = {}, items = [], hlCard = '';
+
+const esc = s => String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+const pad = n => (n < 10 ? '0' : '') + n;
+const WD = ['日', '月', '火', '水', '木', '金', '土'];
+function dayKey(t) { const d = new Date(t); return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()); }
+function dayLabel(t) {
+  const d = new Date(t), k = dayKey(t), now = Date.now();
+  const base = (d.getMonth() + 1) + '月' + d.getDate() + '日（' + WD[d.getDay()] + '）';
+  if (k === dayKey(now)) return '今日 ' + base;
+  if (k === dayKey(now - 86400000)) return 'きのう ' + base;
+  return (d.getFullYear() !== new Date().getFullYear() ? d.getFullYear() + '年' : '') + base;
+}
+function timeLabel(t) { const d = new Date(t); return pad(d.getHours()) + ':' + pad(d.getMinutes()); }
+function whenLabel(t) { return dayKey(t) === dayKey(Date.now()) ? timeLabel(t) : (new Date(t).getMonth() + 1) + '/' + new Date(t).getDate() + ' ' + timeLabel(t); }
+function host(u) { try { return new URL(u).host.replace(/^www\./, ''); } catch (e) { return u; } }
+function titleOf(e) { return e.t || host(e.u); }
+
+function load() {
+  try { items = JSON.parse(BH.list()) || []; } catch (e) { items = []; }
+  items.sort((a, b) => (b.at || 0) - (a.at || 0));
+}
+function matches(e, q) {
+  if (!q) return true;
+  return [e.t, e.u, e.cq, e.q, (e.cp || []).join('/')].some(x => String(x || '').toLowerCase().includes(q));
+}
+
+function setTab(t) { tab = t; path = []; render(); window.scrollTo(0, 0); }
+
+// 戻るボタン：フォルダーの中なら1つ上へ（true）。いちばん上なら false（画面を閉じる）
+window.back = function () {
+  if (tab === 'look' && path.length && !document.getElementById('q').value.trim()) { path.pop(); render(); return true; }
+  return false;
+};
+
+function itemHtml(e, showQuery, when) {
+  const sub = [when || whenLabel(e.at), showQuery && e.q ? '「' + e.q + '」' : '', host(e.u)].filter(Boolean).join('　');
+  return `<div class="item" onclick="BH.open('${esc(e.id)}')"><div class="main"><div class="t">${esc(titleOf(e))}</div><div class="s">${esc(sub)}</div></div><button class="x" onclick="event.stopPropagation();del('${esc(e.id)}')">✕</button></div>`;
+}
+
+function cardHtml(c, showPath) {
+  const open = openCards[c.cid] !== undefined ? openCards[c.cid] : (c.cid === hlCard);
+  const sub = (showPath ? (c.cp || []).join(' / ') + '　' : '') + c.items.length + 'ページ・' + whenLabel(c.at);
+  return `<div class="card${c.cid === hlCard ? ' hl' : ''}"><div class="card-head" data-cid="${esc(c.cid)}" onclick="toggleCard(this.dataset.cid)"><div class="q">${esc(c.cq || '（問題）')}<small>${esc(sub)}</small></div><span class="n">${open ? '▲' : '▼'}</span></div>`
+    + (open ? `<div class="items">${c.items.map(e => itemHtml(e, true)).join('')}</div>` : '') + '</div>';
+}
+
+function groupCards(list) {
+  const map = new Map();
+  for (const e of list) {
+    let c = map.get(e.cid);
+    if (!c) { c = { cid: e.cid, cq: e.cq, cp: e.cp || [], at: e.at, items: [] }; map.set(e.cid, c); }
+    c.items.push(e);
+  }
+  return [...map.values()];
+}
+
+function renderLook(q) {
+  const look = items.filter(e => e.k === 'look' && matches(e, q));
+  if (!look.length) return '<div class="empty">' + (q ? '見つかりませんでした' : 'まだありません。<br>クイズ・暗記テストの「🔎 調べもの」でネットで調べると、<br>問題ごとにここに残ります') + '</div>';
+  if (q) return '<div class="crumbs">見つかった問題</div>' + groupCards(look).map(c => cardHtml(c, true)).join('');
+
+  // いまのフォルダーの中身
+  const here = look.filter(e => { const p = e.cp || []; return path.every((x, i) => p[i] === x); });
+  if (!here.length && path.length) { path = []; return renderLook(q); }
+  const folders = new Map(), direct = [];
+  for (const e of here) {
+    const p = e.cp || [];
+    if (p.length > path.length) {
+      const name = p[path.length];
+      const f = folders.get(name) || { name, n: 0, cards: new Set(), at: 0 };
+      f.n++; f.cards.add(e.cid); f.at = Math.max(f.at, e.at || 0);
+      folders.set(name, f);
+    } else direct.push(e);
+  }
+  let h = '<div class="crumbs"><span class="c' + (path.length ? '' : ' last') + '" onclick="goPath(0)">📂 すべて</span>'
+    + path.map((p, i) => '<span>›</span><span class="c' + (i === path.length - 1 ? ' last' : '') + `" onclick="goPath(${i + 1})">` + esc(p) + '</span>').join('') + '</div>';
+  h += [...folders.values()].sort((a, b) => a.name.localeCompare(b.name, 'ja', { numeric: true })).map(f =>
+    `<div class="row" data-n="${esc(f.name)}" onclick="goIn(this.dataset.n)"><div class="main"><div class="t">📁 ${esc(f.name)}</div><div class="s">最後に調べた日：${esc(whenLabel(f.at))}</div></div><span class="n">${f.cards.size}問 ›</span></div>`).join('');
+  h += groupCards(direct).map(c => cardHtml(c, false)).join('');
+  return h + `<div class="foot"><button class="btn red" onclick="clearAll('look')">問題ごとの履歴を全部消す</button></div>`;
+}
+
+function renderLink(q) {
+  const list = items.filter(e => e.k !== 'look' && matches(e, q));
+  if (!list.length) return '<div class="empty">' + (q ? '見つかりませんでした' : 'まだありません。<br>チャットなどのリンクを開くと、<br>日付ごとにここに残ります') + '</div>';
+  let h = '', last = '';
+  for (const e of list) {
+    const k = dayKey(e.at);
+    if (k !== last) { if (last) h += '</div>'; h += `<div class="day">${esc(dayLabel(e.at))}</div><div class="card">`; last = k; }
+    h += itemHtml(e, false, timeLabel(e.at));
+  }
+  return h + '</div>' + `<div class="foot"><button class="btn red" onclick="clearAll('link')">リンクの履歴を全部消す</button></div>`;
+}
+
+window.render = function () {
+  load();
+  document.getElementById('tabLook').classList.toggle('on', tab === 'look');
+  document.getElementById('tabLink').classList.toggle('on', tab === 'link');
+  const q = document.getElementById('q').value.trim().toLowerCase();
+  document.getElementById('box').innerHTML = tab === 'look' ? renderLook(q) : renderLink(q);
+};
+function goPath(n) { path = path.slice(0, n); render(); window.scrollTo(0, 0); }
+function goIn(name) { path.push(name); render(); window.scrollTo(0, 0); }
+function toggleCard(cid) {
+  const cur = openCards[cid] !== undefined ? openCards[cid] : (cid === hlCard);
+  openCards[cid] = !cur; render();
+}
+function del(id) { BH.remove(id); render(); }
+function clearAll(kind) {
+  if (!confirm(kind === 'look' ? '問題ごとの履歴を全部消しますか？' : 'リンクの履歴を全部消しますか？')) return;
+  BH.clear(kind); path = []; render();
+}
+
+// 最初：いま見ている画面の種類に合わせる（🔎 から開いたなら、その問題のフォルダーを開いておく）
+window.reset = function () {
+  let cur = {};
+  try { cur = JSON.parse(BH.current()) || {}; } catch (e) {}
+  if (cur.k === 'look') { tab = 'look'; path = (cur.cp || []).slice(); hlCard = cur.cid || ''; }
+  else { tab = 'link'; path = []; hlCard = ''; }
+  openCards = {}; document.getElementById('q').value = '';
+  render(); window.scrollTo(0, 0);
+};
+window.reset();
+</script>
+</body>
+</html>
