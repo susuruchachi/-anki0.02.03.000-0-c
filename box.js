@@ -236,7 +236,7 @@ function buildBoxCard(item) {
       ${noteHTML}
       ${senseHTML}
       ${typeof drillQaListById === 'function' && drillQaListById(item.id).length ? qaPanelWrapHTML(item.id, 'box') : ''}
-      <div class="q-card-sub">${badgeHTML}<span>正: ${item.correct} / 誤: ${item.incorrect}</span><span style="font-size:0.75rem; color:var(--text3);">📂 ${escapeHtml(item.category)}${sharedIcon}</span></div>
+      <div class="q-card-sub">${badgeHTML}${typeof inkCardChipHTML === 'function' ? inkCardChipHTML(item.id) : ''}<span>正: ${item.correct} / 誤: ${item.incorrect}</span><span style="font-size:0.75rem; color:var(--text3);">📂 ${escapeHtml(item.category)}${sharedIcon}</span></div>
     `;
     return card;
   }
@@ -260,12 +260,15 @@ function handleQuestionLongpress(itemRef) {
   const item = cur();
   const access = getSharedAccess(item.sharedDocId);
   if (access.shared && access.readOnly) {
+    // ★【0.04.91】閲覧専用でも、手書きノートは開ける
+    if (typeof inkOpenFor === 'function') return openContextMenu("カード操作", [{ html: '✍️ 手書きノート', action: () => inkOpenFor(item.id) }, { html: '🔒 閲覧専用（編集できません）', action: () => {} }]);
     return alert("🔒 【閲覧専用】\nこのカードは購読している共有カテゴリーのため、作成者または許可された共同編集者のみ編集・削除できます。\n(あなたの学習記録はあなた専用に保存されています)");
   }
 
   openContextMenu("カード操作", [
     { html: '✏️ 編集（問題・答え・メモ）', action: () => { openCardModal('edit', cur()); } },
     { html: '📂 別のフォルダーへ移動', action: () => { openCardMoveDialog(cur()); } },
+    { html: '✍️ 手書きノート', action: () => { if (typeof inkOpenFor === 'function') inkOpenFor(cur().id); } }, // ★【0.04.91】
     { type: 'separator' },
     { html: '🗑️ 削除', danger: true, action: async () => { 
         const it = cur();

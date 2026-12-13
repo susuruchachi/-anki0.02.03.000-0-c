@@ -9,6 +9,9 @@
 //  ・iPad など：ペン（Apple Pencil など）で書くと「✏️ ペンだけ」になり、指では書かない（手のひらが触れても線が出ない）。✋ で指でも書けるように戻せる
 //  ・問題が変わるとその問題のノートに切りかわる。開いたままにしておける（画面を変えたら閉じる）。対戦中は出さない
 //  ・座標は紙の幅を1とした割合で持つ（端末・向きが変わっても同じ形で出る）
+//  ・【0.04.91】2本指でつまむとズーム、2本指で動かすと移動、2本指で2回たたくと元の大きさ（🔍％のボタンでも戻る）
+//    ペンだけのときは、1本の指・手のひらでは何も起きない。ペンで書いている間の指は使わない
+//  ・【0.04.91】カードの一覧からも開ける（長押しのメニューの「✍️ 手書きノート」、保存したノートがあるカードの「✍️ ノート N」）
 // ================================================================
 const INK_COLORS = [['#111111', '黒'], ['#e53935', '赤'], ['#1e66f5', '青'], ['#2e9d48', '緑'], ['#f2b600', '黄']];
 const INK_WIDTHS = [[0.004, '細'], [0.007, '中'], [0.013, '太']];
@@ -40,10 +43,20 @@ async function inkDbDo(mode, fn) {
 }
 const inkLoadCard = key => inkDbDo('readonly', s => s.index('card').getAll(key)).then(a => (a || []).sort((x, y) => (x.made || x.at) - (y.made || y.at))).catch(() => []);
 function inkCounts() { try { return JSON.parse(localStorage.getItem(INK_COUNT_KEY) || '{}') || {}; } catch (e) { return {}; } }
-function inkSetCount(key, n) { const c = inkCounts(); if (n > 0) c[key] = n; else delete c[key]; try { localStorage.setItem(INK_COUNT_KEY, JSON.stringify(c)); } catch (e) {} }
+function inkSetCount(key, n) {
+  const c = inkCounts(); if (n > 0) c[key] = n; else delete c[key]; try { localStorage.setItem(INK_COUNT_KEY, JSON.stringify(c)); } catch (e) {}
+  document.querySelectorAll('.ink-card-chip').forEach(b => { if (b.dataset.id === key) { b.textContent = '✍️ ノート ' + (n || ''); b.style.display = n ? '' : 'none'; } });
+}
+// カードの一覧に出す「✍️ ノート」（保存したノートがあるカードだけ）
+function inkCardChipHTML(id) {
+  const n = inkCounts()[id] || 0;
+  return `<button type="button" class="chip ink-card-chip" data-id="${String(id).replace(/[&"<>]/g, '')}" style="${n ? '' : 'display:none;'}padding:2px 8px; font-size:0.75rem;" onclick="event.stopPropagation(); inkOpenFor(this.dataset.id)" title="この問題の手書きノートを開く">✍️ ノート ${n || ''}</button>`;
+}
 
 // ---------------- 今の問題 ----------------
+let _inkFixed = null; // カードの一覧から開いたときのカード
 function inkCurrentCard() {
+  if (_inkFixed) return _inkFixed;
   if (typeof lookCurrentCard === 'function') return lookCurrentCard();
   return null;
 }
@@ -70,6 +83,7 @@ function inkBuild() {
         <button type="button" class="chip ink-tool" onclick="inkRedo()" title="やり直す">↷</button>
         <button type="button" class="chip ink-tool" onclick="inkClear()" title="このノートを全部消す">🧹</button>
         <button type="button" class="chip ink-tool" id="inkPenOnly" onclick="inkTogglePenOnly()"></button>
+        <button type="button" class="chip ink-tool" id="inkZoom" onclick="inkResetView()" title="元の大きさに戻す（2本指で2回たたいても戻ります）" style="display:none"></button>
         <button type="button" class="chip ink-tool" onclick="inkToggleTall()" title="ノートの大きさ" id="inkTall"></button>
         <button type="button" class="chip ink-tool" onclick="inkClose()" title="閉じる">✕</button></span>
     </div>
@@ -95,6 +109,12 @@ function inkBuild() {
   if (window.ResizeObserver) { _inkRO = new ResizeObserver(() => inkResize()); _inkRO.observe(document.getElementById('inkPaper')); }
   else window.addEventListener('resize', inkResize);
 }
+// カードの一覧（長押しのメニュー・「✍️ ノート」）から、そのカードのノートを開く
+function inkOpenFor(id) {
+  const c = (typeof db !== 'undefined' && db.find(q => q.id === id)) || null; if (!c) return;
+  if (_inkOpen) inkClose();
+  _inkFixed = c; inkOpen();
+}
 function inkToggle() { if (_inkOpen) inkClose(); else inkOpen(); }
 function inkOpen() {
   if (window.currentOnlineMatch) return;
@@ -111,7 +131,7 @@ function inkOpen() {
 function inkClose() {
   if (!_inkOpen) return;
   inkLeaveCard();
-  _inkOpen = false; _inkPen = null;
+  _inkOpen = false; _inkPen = null; _inkFixed = null; _inkTouches.clear(); _inkGest = null; _inkLock = false;
   document.body.classList.remove('ink-open', 'ink-tall');
   const p = document.getElementById('inkPanel'); if (p) p.classList.remove('show');
   inkSyncBtns();
@@ -143,7 +163,8 @@ function inkLeaveCard() {
 async function inkSwitchTo(card, opening) {
   const key = inkKeyOf(card);
   _inkKey = key; _inkWord = inkWordOf(card);
-  document.getElementById('inkFor').textContent = key ? '' : '（この画面ではノートを保存できません）';
+  _inkView = { s: 1, x: 0, y: 0 };
+  document.getElementById('inkFor').textContent = key ? (_inkFixed ? '✍️ ' + _inkWord.slice(0, 40) : '') : '（この画面ではノートを保存できません）';
   const d = key && _inkDrafts[key];
   if (d) { _inkNotes = d.notes; _inkIdx = Math.min(d.idx, d.notes.length - 1); inkRenderAll(); return; }
   _inkNotes = [inkNewNote()]; _inkIdx = 0; inkRenderAll();
@@ -265,56 +286,115 @@ function inkDrawStroke(ctx, s) {
   ctx.lineTo(p[p.length - 2] * W, p[p.length - 1] * W);
   ctx.stroke();
 }
+// 見ている範囲（2本指でズーム・移動）：画面の点 = 紙の点 × s + (x, y)
+let _inkView = { s: 1, x: 0, y: 0 }, _inkTouches = new Map(), _inkGest = null, _inkLock = false, _inkLastTap = 0, _inkRaf = 0;
+function inkApplyView(ctx) { const cv = document.getElementById('inkCanvas'); const dpr = _inkW ? cv.width / _inkW : 1, v = _inkView; ctx.setTransform(dpr * v.s, 0, 0, dpr * v.s, dpr * v.x, dpr * v.y); }
 function inkRedraw() {
   const cv = document.getElementById('inkCanvas'), ctx = inkCtx(); if (!cv || !ctx) return;
-  const dpr = _inkW ? cv.width / _inkW : 1;
   ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalCompositeOperation = 'source-over';
   ctx.clearRect(0, 0, cv.width, cv.height);
-  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  inkApplyView(ctx);
   const n = inkCur(); if (n) n.strokes.forEach(s => inkDrawStroke(ctx, s));
   if (_inkPen && _inkPen.s) inkDrawStroke(ctx, _inkPen.s);
+  inkRenderZoom();
 }
-function inkPoint(e) {
-  const r = document.getElementById('inkCanvas').getBoundingClientRect();
-  return [+(((e.clientX - r.left) / _inkW).toFixed(4)), +(((e.clientY - r.top) / _inkW).toFixed(4))];
+function inkRedrawSoon() { if (_inkRaf) return; _inkRaf = requestAnimationFrame(() => { _inkRaf = 0; inkRedraw(); }); }
+function inkRenderZoom() {
+  const b = document.getElementById('inkZoom'); if (!b) return;
+  const v = _inkView, moved = Math.abs(v.s - 1) > 0.01 || Math.abs(v.x) > 1 || Math.abs(v.y) > 1;
+  b.style.display = moved ? '' : 'none'; b.textContent = '🔍' + Math.round(v.s * 100) + '%';
+}
+function inkResetView() { _inkView = { s: 1, x: 0, y: 0 }; inkRedraw(); }
+function inkLocal(e) { const r = document.getElementById('inkCanvas').getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; }
+function inkPointOf(ev) {
+  const [lx, ly] = inkLocal(ev), v = _inkView;
+  return [+(((lx - v.x) / v.s / _inkW).toFixed(5)), +(((ly - v.y) / v.s / _inkW).toFixed(5))];
+}
+// 2本指：つまむとズーム・動かすと移動
+function inkGestStart() {
+  const pts = [..._inkTouches.values()];
+  const mid = pts.length > 1 ? [(pts[0][0] + pts[1][0]) / 2, (pts[0][1] + pts[1][1]) / 2] : pts[0];
+  const dist = pts.length > 1 ? Math.hypot(pts[0][0] - pts[1][0], pts[0][1] - pts[1][1]) : 0;
+  _inkGest = { n: pts.length, mid, dist, v: Object.assign({}, _inkView), t: _inkGest && _inkGest.n === 2 && pts.length === 2 ? _inkGest.t : Date.now(), moved: _inkGest ? _inkGest.moved : false };
+}
+function inkGestMove() {
+  const g = _inkGest; if (!g) return;
+  const pts = [..._inkTouches.values()]; if (pts.length !== g.n) { inkGestStart(); return; }
+  const mid = pts.length > 1 ? [(pts[0][0] + pts[1][0]) / 2, (pts[0][1] + pts[1][1]) / 2] : pts[0];
+  let sc = g.v.s;
+  if (pts.length > 1 && g.dist > 10) sc = Math.min(6, Math.max(0.4, g.v.s * Math.hypot(pts[0][0] - pts[1][0], pts[0][1] - pts[1][1]) / g.dist));
+  const px = (g.mid[0] - g.v.x) / g.v.s, py = (g.mid[1] - g.v.y) / g.v.s;
+  _inkView = { s: sc, x: mid[0] - px * sc, y: mid[1] - py * sc };
+  if (Math.hypot(mid[0] - g.mid[0], mid[1] - g.mid[1]) > 12 || Math.abs(sc / g.v.s - 1) > 0.06) g.moved = true;
+  inkRedrawSoon();
+}
+function inkTouchDown(e) {
+  if (_inkPen && !_inkPen.touch) return true; // ペンで書いている間の指・手のひらは使わない
+  _inkTouches.set(e.pointerId, inkLocal(e));
+  try { document.getElementById('inkCanvas').setPointerCapture(e.pointerId); } catch (err) {}
+  if (_inkTouches.size >= 2) {
+    // 2本目の指：書きかけの指の線は取り消して、ズーム・移動にする
+    if (_inkPen && _inkPen.touch) { _inkPen = null; inkRedraw(); }
+    _inkLock = true; _inkGest = null; inkGestStart();
+    return true;
+  }
+  return !!_inkPref.penOnly; // ペンだけのときの1本指は何もしない（手のひらを置いても動かない）
+}
+function inkTouchUp(e) {
+  if (!_inkTouches.has(e.pointerId)) return false;
+  const was = _inkTouches.size;
+  _inkTouches.delete(e.pointerId);
+  const g = _inkGest;
+  if (was === 2 && g && g.n === 2) {
+    // 2本指で軽くたたいた → 2回続けたら元の大きさに戻す
+    if (!g.moved && Date.now() - g.t < 350) { const now = Date.now(); if (now - _inkLastTap < 500) { _inkLastTap = 0; inkResetView(); } else _inkLastTap = now; }
+  }
+  if (_inkTouches.size) { _inkGest = null; inkGestStart(); if (_inkGest) _inkGest.moved = true; }
+  else { _inkGest = null; _inkLock = false; }
+  return true;
 }
 function inkDown(e) {
   if (!_inkW) inkResize();
   if (e.pointerType === 'pen' && !_inkPref.penOnly) {
     // ペンを見つけたら、ペンだけで書くようにする（手のひらや指で線が出ないように）
     _inkPref.penOnly = true; inkSavePref(); inkRenderBar();
-    if (typeof showAppToast === 'function') showAppToast('✏️ ペンを見つけたので、ペンだけで書くようにしました（「✏️ペンだけ」を押すと指でも書けます）');
+    if (typeof showAppToast === 'function') showAppToast('✏️ ペンを見つけたので、ペンだけで書くようにしました（指は動かす・2本指でズーム。「✏️ペンだけ」を押すと指でも書けます）');
   }
-  if (_inkPref.penOnly && e.pointerType === 'touch') return;
+  if (e.pointerType === 'touch') { if (inkTouchDown(e)) { e.preventDefault(); return; } if (_inkLock) return; }
   if (e.pointerType === 'mouse' && e.button !== 0) return;
-  if (_inkPen) return; // 2本目の指は使わない
+  if (_inkPen) return;
+  if (e.pointerType === 'pen' && _inkTouches.size) { _inkTouches.clear(); _inkGest = null; _inkLock = false; } // ペンを置いたら、触れている手のひらは忘れる
   const n = inkCur(); if (!n) return;
   e.preventDefault();
   try { document.getElementById('inkCanvas').setPointerCapture(e.pointerId); } catch (err) {}
-  const s = { c: INK_COLORS[_inkPref.color][0], w: INK_WIDTHS[_inkPref.width][0], p: inkPoint(e) };
+  const s = { c: INK_COLORS[_inkPref.color][0], w: INK_WIDTHS[_inkPref.width][0] / _inkView.s, p: inkPointOf(e) };
   if (_inkPref.eraser) s.e = 1;
-  _inkPen = { id: e.pointerId, s, n };
-  const ctx = inkCtx(); if (ctx) { const dpr = document.getElementById('inkCanvas').width / _inkW; ctx.setTransform(dpr, 0, 0, dpr, 0, 0); inkDrawStroke(ctx, s); }
+  _inkPen = { id: e.pointerId, s, n, touch: e.pointerType === 'touch' };
+  const ctx = inkCtx(); if (ctx) { inkApplyView(ctx); inkDrawStroke(ctx, s); }
 }
 function inkMove(e) {
+  if (e.pointerType === 'touch' && _inkTouches.has(e.pointerId)) {
+    _inkTouches.set(e.pointerId, inkLocal(e));
+    if (_inkLock) { e.preventDefault(); inkGestMove(); return; }
+  }
   if (!_inkPen || e.pointerId !== _inkPen.id) return;
   e.preventDefault();
   const evs = e.getCoalescedEvents ? e.getCoalescedEvents() : [];
   const list = evs && evs.length ? evs : [e];
   const p = _inkPen.s.p, ctx = inkCtx(); if (!ctx) return;
   const W = _inkW;
-  inkStyle(ctx, _inkPen.s);
+  inkApplyView(ctx); inkStyle(ctx, _inkPen.s);
   ctx.beginPath(); ctx.moveTo(p[p.length - 2] * W, p[p.length - 1] * W);
-  const r = document.getElementById('inkCanvas').getBoundingClientRect();
   list.forEach(ev => {
-    const x = +(((ev.clientX - r.left) / W).toFixed(4)), y = +(((ev.clientY - r.top) / W).toFixed(4));
+    const [x, y] = inkPointOf(ev);
     const lx = p[p.length - 2], ly = p[p.length - 1];
-    if (Math.abs(x - lx) + Math.abs(y - ly) < 0.0015) return;
+    if (Math.abs(x - lx) + Math.abs(y - ly) < 0.0015 / _inkView.s) return;
     p.push(x, y); ctx.lineTo(x * W, y * W);
   });
   ctx.stroke();
 }
 function inkUp(e) {
+  if (e && e.pointerType === 'touch' && inkTouchUp(e) && !(_inkPen && e.pointerId === _inkPen.id)) return;
   if (!_inkPen || (e && e.pointerId !== _inkPen.id)) return;
   const { s, n } = _inkPen; _inkPen = null;
   n.strokes.push(s); n.redo = [];
