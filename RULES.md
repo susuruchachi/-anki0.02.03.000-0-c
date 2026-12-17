@@ -1214,3 +1214,5 @@ iPhone・iPad のいつもの読み上げ（端末の読み上げ機能）は、
 ---
 
 **Happy Learning! 📚✨**
+
+- **☁️ 書き戻し合いの防止（0.04.93・storage.js）**：端末間マージは、同じ時刻（at・planAt が同じ）で中身がちがうときは、いつもクラウド側（mergeStampedMap の b・mergeOnePlan の b）を使う（手元を選ぶと、2台がおたがいに自分の方を書き戻し続け、Firestore の書き込みの上限＝resource-exhausted に届いた）。ほかの端末の保存が届いたあとの書き戻し（applyCloudState → echoCloudSave）は1分に3回まで、超えたら2分待って1回。resource-exhausted が返ったら30分は送らない（_quotaPauseUntil）

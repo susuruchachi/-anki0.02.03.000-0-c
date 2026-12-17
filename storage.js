@@ -74,7 +74,9 @@ function mergeStudyDays(a, b) {
 }
 function mergeStampedMap(a, b, keepDays) {
   const o = {}, limit = Date.now() - (keepDays || 60) * 86400000;
-  [a || {}, b || {}].forEach(m => Object.entries(m).forEach(([k, v]) => { if (!v) return; if (!o[k] || (v.at || 0) > (o[k].at || 0)) o[k] = v; }));
+  // ★【0.04.93】at が同じで中身がちがうときは、いつも b（クラウド）の方を使う。前は a（手元）を使っていたので、
+  //  2台が同じ時刻のちがう中身を持つと（航海日誌から入れた予定など）、どちらも「自分の方」を書き戻し合い、書き込みが止まらなくなっていた
+  [a || {}, b || {}].forEach((m, mi) => Object.entries(m).forEach(([k, v]) => { if (!v) return; if (!o[k] || (v.at || 0) > (o[k].at || 0) || (mi === 1 && (v.at || 0) === (o[k].at || 0))) o[k] = v; }));
   Object.keys(o).forEach(k => { if (o[k].deleted && (o[k].at || 0) < limit) delete o[k]; });
   return o;
 }
@@ -89,7 +91,7 @@ function normalizeStudyPlans(x) {
 }
 function mergeOnePlan(a, b) {
   if (!a) return b || null; if (!b) return a;
-  const base = (a.planAt || 0) >= (b.planAt || 0) ? a : b, other = base === a ? b : a;
+  const base = (a.planAt || 0) > (b.planAt || 0) ? a : b, other = base === a ? b : a; // ★【0.04.93】同じ時刻なら b（クラウド）。手元を選ぶと2台で書き戻し合う
   if (base.deleted) return base;
   const log = {};
   [other.log || {}, base.log || {}].forEach(L => Object.keys(L).forEach(k => {
@@ -645,6 +647,14 @@ function reportCloudSaveError(err) {
     _saveRetryTimer = setTimeout(() => backgroundCloudSave(), [5, 15, 30, 60, 120][Math.min(_saveNetFails - 1, 4)] * 1000);
     return;
   }
+  // ★【0.04.93】Firestore の1日の上限に届いた（resource-exhausted）：何度送っても断られるので、30分は送らない（この端末には保存されている）
+  if (err && err.code === 'resource-exhausted') {
+    _quotaPauseUntil = Date.now() + 30 * 60000;
+    setSyncStatus('error', '⚠️ 今日のクラウドの上限です（端末には保存済み）');
+    clearTimeout(_saveRetryTimer);
+    _saveRetryTimer = setTimeout(() => backgroundCloudSave(), 30 * 60000 + 1000);
+    return;
+  }
   if (err instanceof CloudTooLargeError) {
     setSyncStatus('error', '⚠️ 容量オーバーで保存できません');
     if (!_tooLargeWarned) {
@@ -657,7 +667,7 @@ function reportCloudSaveError(err) {
     if (err && err.code === 'permission-denied' && !_partsRuleWarned) { _partsRuleWarned = true; alert('⚠️ クラウドに保存できませんでした（権限がありません）。\nデータが1MBを超えたので、分けて保存する場所を使います。管理者の方は、Firebase のコンソールで Firestore のルール（docs/firestore.rules）を公開し直してください。\n（この端末には保存されています）'); }
   }
 }
-let _partsRuleWarned = false, _saveNetFails = 0, _saveRetryTimer = null;
+let _partsRuleWarned = false, _saveNetFails = 0, _saveRetryTimer = null, _quotaPauseUntil = 0;
 
 let _cloudSaving = false, _cloudSaveAgain = false;
 function newWriteId() {
@@ -669,6 +679,7 @@ function newWriteId() {
 // （丸ごと上書きすると、まだ取り込んでいない他の端末の変更を消してしまうため）
 async function backgroundCloudSave() {
   if (!currentUser || !cloudReady) return;
+  if (Date.now() < _quotaPauseUntil) { setSyncStatus('error', '⚠️ 今日のクラウドの上限です（端末には保存済み）'); return; } // ★【0.04.93】
   if (_cloudSaving) { _cloudSaveAgain = true; return; }
   _cloudSaving = true;
   const seqAtStart = _dirtySeq;
@@ -842,11 +853,26 @@ function applyCloudState(r, { forcePush = false } = {}) {
   const before = viewFingerprint();
   mergeIntoLocal(r);
   const differs = forcePush || syncFingerprint(buildSyncPayload()) !== syncFingerprint(r);
-  if (differs && currentUser && cloudReady) backgroundCloudSave();
+  if (differs && currentUser && cloudReady) echoCloudSave();
   refreshVisibleViews(viewFingerprint() !== before);
   // ★【0.04.79】ほかの端末で解いた分が届いたら、ウィジェットとアラームにもすぐ知らせる（前は、アプリを裏に回すか、この端末で解くまで知らせず、画面は「解いた」なのにアラームが鳴っていた）
   if (typeof appWidgetSync === 'function') appWidgetSync();
   if (typeof appAlarmSync === 'function') appAlarmSync();
+}
+// ★【0.04.93】ほかの端末の保存が届いたあとの「書き戻し」は、続けて何度も起きたら止める（安全装置）。
+//  前は届くたびにすぐ書き戻していたので、2台のあいだで中身がそろわないと、1秒に何回も書き合って
+//  Firestore の1日の書き込みの上限（resource-exhausted）に届いてしまった。
+//  1分に3回までにし、それを超えたら2分待ってから1回だけ書く（そのあいだに自分で変えた分は saveData がいつも通り送る）
+let _echoTimes = [], _echoTimer = null;
+function echoCloudSave() {
+  const now = Date.now();
+  _echoTimes = _echoTimes.filter(t => now - t < 60000);
+  if (_echoTimes.length >= 3) {
+    if (!_echoTimer) { console.warn('書き戻しが続いたので、少し待ちます'); _echoTimer = setTimeout(() => { _echoTimer = null; _echoTimes = []; backgroundCloudSave(); }, 120000); }
+    return;
+  }
+  _echoTimes.push(now);
+  backgroundCloudSave();
 }
 // 画面の表示に関係する部分だけの指紋（成績だけの変化では一覧を描き直さない）
 function viewFingerprint() {
