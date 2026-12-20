@@ -4,7 +4,7 @@
 //  ・データは Firestore の susuru_study/{uid} 以下（本人だけ読み書きできる。docs/firestore.rules）
 //  ・ログインしていなくても、この端末の中だけで使える
 // ================================================================
-const STUDY_VERSION = '1.7.0';
+const STUDY_VERSION = '1.8.0';
 const ADMIN_UID = 'gIAmjFfGLGWHyk6PZuP1q86mQ5x1'; // すするanki の updates.js と同じ（AIY スピーカーの欄を出すのは管理者だけ）
 
 const firebaseConfig = {
@@ -82,7 +82,7 @@ function audioRef(id) { return userRef().collection('audio').doc(id); }
 function liveRef() { return userRef().collection('live').doc('timer'); }
 
 // ---------- 学習の記録（sessions） ----------
-// 1件：{ id, start, end, ms, kind: stopwatch|timer|pomodoro|audio|manual, subject, note, audioId, updatedAt, del }
+// 1件：{ id, start, end, ms, kind: stopwatch|timer|pomodoro|audio|manual, subject, note, laps?: [{ms,name}], audioId, updatedAt, del }
 // 端末：localStorage study_sessions（{id: 記録}）。クラウド：logs/{YYYY-MM} の items.{id}。新しい updatedAt が勝つ
 const Store = {
   sessions: lsGet('study_sessions', {}),

@@ -67,7 +67,7 @@ html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
       <button data-mode="exam">📝 過去問</button>
     </div>
     <label class="subject">科目 <select id="tSubject"></select></label>
-    <input id="tMemo" class="memo" list="tMemoList" placeholder="✏️ 何をする？（例：英単語 p.30〜45）"><datalist id="tMemoList"></datalist>
+    <input id="tMemo" class="memo" list="tMemoList" placeholder="✏️ 何をする？（例：英単語 p.30〜45）"><datalist id="tMemoList"></datalist><datalist id="tLapList"></datalist>
     <div class="ring" id="tRing"><div class="clock idle" id="tClock">00:00</div></div>
     <!-- 📝 過去問モード：本番の時計に合わせたアナログ時計（仮の開始時刻から進む。文字盤の数字はアラビア・ローマ・なしからランダム） -->
     <div class="analog-wrap" id="tAnalogWrap" hidden>
@@ -90,9 +90,12 @@ html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
       <button class="primary big" id="tStart">▶ はじめる</button>
       <button class="primary big" id="tPause" hidden>⏸ 一時停止</button>
       <button class="primary big" id="tResume" hidden>▶ つづける</button>
+      <button class="big" id="tLap" hidden>🏁 ラップ</button>
       <button class="big" id="tStop" hidden>⏹ 終わって記録</button>
       <button class="primary big" id="tDone" hidden>OK</button>
     </div>
+    <!-- 🏁 ラップ（ストップウォッチ。いまのラップがいちばん上。名前は計っている途中でも・記録のあとでも直せる） -->
+    <div id="tLaps" class="laps" hidden></div>
     <div id="tAnki" class="anki-box" hidden>
       <p>🎉 1セット終わりました！<br>すするankiで、週間プランの続きをしよう。</p>
       <button class="primary big" id="tAnkiGo">🧠 すするankiで週間プランの続き</button>

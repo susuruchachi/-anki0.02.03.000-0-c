@@ -176,3 +176,15 @@ body.exam-full .analog { width: min(94vw, 88vh); }
 .parked .p-row .sub { color: var(--text2); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .parked .p-row button { padding: 6px 10px; font-size: 13px; }
 .analog { cursor: pointer; }
+
+/* ★【1.8.0】🏁 ラップ */
+.laps { margin: 8px auto; max-width: 460px; border: 1px solid var(--border); border-radius: 12px; background: var(--bg2); padding: 4px 10px; }
+.lap-row { display: flex; align-items: center; gap: 8px; padding: 5px 0; border-top: 1px solid var(--border); }
+.lap-row:first-child { border-top: 0; }
+.lap-row .no { min-width: 2.2em; color: var(--text2); font-size: 12.5px; }
+.lap-row input { flex: 1; min-width: 0; padding: 4px 8px; font-size: 14px; }
+.lap-row .lt { font-family: ui-monospace, monospace; font-weight: 700; min-width: 5.2em; text-align: right; }
+.lap-row .tt { font-family: ui-monospace, monospace; font-size: 12px; color: var(--text3); min-width: 5.2em; text-align: right; }
+.lap-row.now .lt { color: var(--primary); }
+.dlg-laps { max-height: 40vh; overflow: auto; margin: 6px 0; }
+.rec .laps-sum { font-size: 12px; color: var(--text2); margin-top: 2px; }

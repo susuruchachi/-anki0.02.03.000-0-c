@@ -3,6 +3,9 @@
 この文書は、すする学習（`study/`）のタイマー・ストップウォッチ・ポモドーロを、管理者の自作 AIY スピーカー（Raspberry Pi + Google AIY Voice Kit）とそろえるための約束ごとです。
 2026-12-12 時点（すする学習 1.7.0・すするanki 0.04.88）で、**すする学習の側（ウェブ・iOS/Android アプリの中のページ）はこの約束どおりに作ってあります**。スピーカーは Google ログインでつないでいます（6章）。
 
+**1.8.0 で増えたもの**（2026-12-20。スピーカーは対応しなくても壊れない。対応するなら「ラップ」と言ったら `lap`）：
+- 🏁 **ラップ**（ストップウォッチだけ）：`laps`・`lapName`（2章）、操作 `lap`・`lapName`（4章）、記録の `laps`（5章）。スピーカーが `{**st, ...}` で書きかえるなら、知らなくてもそのまま残る
+
 **1.7.0 で増えたもの**（スピーカーも対応してほしいもの）：
 - 📝 **過去問モード**：`mode: "exam"` と `exam: {start, face}`（2章・4章）。タイマーと同じ動きで、本番の時刻（例：本当は10時でも 9:00）から進むアナログ時計を出す
 - 📂 **途中のセッション**：いまの計測を「置いておいて」別に始められる。置いたものは新しい文書 `susuru_study/{uid}/live/sessions`（2章の2）。操作 `park`・`restore`・`discard`（4章）
@@ -48,6 +51,8 @@
 | `pomo` | `{work, short, long, rounds, anki}` または `null` | ポモドーロの設定（分）。始めたときのものを持つ。`rounds` 周で1セット。`anki` が `false` でなければ、セットのあとに `anki` の段階 |
 | `exam` | `{start, face}` または `null` | 過去問のときだけ。`start`＝本番の開始時刻 `"HH:MM"`（例 `"09:00"`。実際の時刻ではなく、試験に合わせた仮の時刻）。`face`＝文字盤の数字 `"arabic"`（1〜12）/ `"roman"`（I〜XII）/ `"none"`（なし）。始めるたびにランダム。スピーカーは時計を出さなければ `face` は使わない |
 | `segStart` | number (ms) | 今の段階を始めたサーバー時刻（記録の「はじめ」） |
+| `laps` | `[{at, name}]` | 🏁 ストップウォッチのラップ（1.8.0〜）。`at`＝ラップを押したときの経過（ms。古い順）、`name`＝なんのラップか（空でもよい）。ほかの種類はいつも `[]`。無いときは `[]` と同じ |
+| `lapName` | string | いま計っているラップ（最後に押してから今まで）の名前。`lap` を押すと、これがそのラップの `name` になって空に戻る |
 | `rev` | number | 書きかえるたびに +1 |
 | `by` | string | 最後に書いた端末。ウェブは `web-xxxx`、スピーカーは **`aiy-` で始める**（例 `aiy-living`） |
 | `at` | timestamp | 書いたときのサーバー時刻（`serverTimestamp()`） |
@@ -119,6 +124,8 @@ work(1) → short → [paused] work(2) → short → [paused] work(3) → short 
 | `skip`（次へ・anki を終わった） | `status != idle` | `finish` と同じ（時間の条件なし。経過は `min(duration, 今の経過)`） |
 | `ok` | `status == done` | `idle`（`mode`・`subject` は残す） |
 | `memo(text)` | `status != idle` かつ `memo` が変わる | `memo` だけ変える |
+| `lap`（🏁 ラップ） | `mode == stopwatch`、`status` が running か paused、今の経過 ＞ 最後の `laps[].at` | `laps` の最後に `{at: 今の経過, name: lapName}` を足し、`lapName=""` |
+| `lapName(i, text)` | `status` が running か paused | `i < laps.length` なら `laps[i].name`、`i == laps.length` なら `lapName` を変える（同じなら書かない） |
 | `start("exam", subject, minutes, start)` | `status != running` | timer と同じ（`duration`＝分×60000）。`exam = {start: "09:00" など, face: ランダム}` |
 | `park`（置いておいて、別に始める） | `status` が running か paused | `sessions.items[runId]` ＝ いまの文書を paused にしたもの（`elapsed`＝その時の経過、`anchor=0`、`parkedAt=now`）。`live/timer` は `idle`（`mode`・`subject` は残す） |
 | `restore(id)`（▶ 戻す） | `sessions.items[id]` がある | いまが running/paused なら、それを `park` と同じく置く。`live/timer` ＝ `items[id]`（`parkedAt` を除く。paused のまま。「つづけて」で再開）。`items[id]` は消す |
@@ -160,6 +167,7 @@ work(1) → short → [paused] work(2) → short → [paused] work(3) → short 
 - ID：計測からの記録は `t_{runId}_{round}`（ストップウォッチ・タイマーは round=1）
 - `tag`：ポモドーロは `🍅 {round}回目`、anki の段階は `📅 週間プラン（{n}セット目のあと）`、ほかは `""`
 - `note`：そのときの `memo`（何をしたか）。ウェブは記録のあとに「何をしましたか？」と聞いて書きかえる（同じ ID を `updatedAt` を新しくして上書き）。スピーカーは `memo` をそのまま入れればよい
+- `laps`（1.8.0〜、ストップウォッチでラップを押したときだけ）：`[{ms, name}]`。押したところで区切った各ラップの長さ。最後（最後に押してから終わりまで）も1つで、名前は `lapName`。合計は `ms` と同じ。ウェブは記録のあとにラップの名前も直せる
 - anki の段階の記録は `kind:"anki"`、`subject:"すするanki"`、`note:""`
 - `start`・`end` は日本時間でその日の学習時間に数えられる（航海日誌の「できた事日記」にも出る。航海日誌へはウェブが書くので、スピーカーは書かなくてよい）
 - `updatedAt` は書いた端末のミリ秒。同じ ID なら新しいほうが勝つ

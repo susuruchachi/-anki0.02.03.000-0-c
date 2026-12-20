@@ -8,8 +8,10 @@
 //    susuru_study/{uid}/live/sessions の items.{runId} に入る（ログインしていなければ localStorage）。「▶ 戻す」で、いまの計測と入れかえる
 //  ・★【1.7.0】📝 過去問モード（mode: "exam"）：タイマーと同じ動きで、本番の時刻（exam.start。例：本当は10時でも 9:00）から進むアナログ時計を出す。
 //    文字盤の数字（exam.face）は arabic・roman・none から、始めるたびにランダム
+//  ・★【1.8.0】🏁 ラップ（ストップウォッチ）：laps に [{ at: 押したときの経過ms, name }]、いま計っているラップの名前は lapName。
+//    名前は計っている途中でも直せて、ほかの端末にもそろう。記録には laps: [{ ms: そのラップの長さ, name }]（最後のラップまで。合計＝記録の ms）
 // ================================================================
-const IDLE = () => ({ v: 1, runId: '', mode: 'stopwatch', status: 'idle', subject: '', memo: '', anchor: 0, elapsed: 0, duration: 0, phase: 'work', round: 1, pomo: null, exam: null, segStart: 0, rev: 0, by: '' });
+const IDLE = () => ({ v: 1, runId: '', mode: 'stopwatch', status: 'idle', subject: '', memo: '', anchor: 0, elapsed: 0, duration: 0, phase: 'work', round: 1, pomo: null, exam: null, laps: [], lapName: '', segStart: 0, rev: 0, by: '' });
 const EXAM_FACES = ['arabic', 'roman', 'none'];
 function sessionsRef() { return userRef().collection('live').doc('sessions'); }
 const isActive = st => st.status === 'running' || st.status === 'paused';
@@ -205,6 +207,47 @@ const Timer = {
       };
     });
   },
+  // 🏁 ラップ：ここまでを1つのラップにして、次のラップを計りはじめる（ストップウォッチだけ）
+  lap() {
+    const now = nowServer();
+    return this.apply(st => {
+      if (st.mode !== 'stopwatch' || !isActive(st)) return null;
+      const el = Math.round(st.status === 'running' ? now - st.anchor : (st.elapsed || 0)), L = st.laps || [];
+      if (el <= (L.length ? L[L.length - 1].at : 0)) return null; // 長さ0のラップは作らない（止めたまま2回押したとき）
+      return Object.assign(st, { laps: L.concat([{ at: el, name: (st.lapName || '').trim() }]), lapName: '' });
+    });
+  },
+  // ラップの名前を直す（i がラップの数と同じなら、いま計っているラップ）
+  lapRename(i, name) {
+    name = String(name || '').trim();
+    return this.apply(st => {
+      if (!isActive(st)) return null;
+      const L = (st.laps || []).map(l => Object.assign({}, l));
+      if (i >= L.length) return (st.lapName || '') === name ? null : Object.assign(st, { lapName: name });
+      if (!L[i] || (L[i].name || '') === name) return null;
+      L[i].name = name; return Object.assign(st, { laps: L });
+    });
+  },
+  renderLaps() {
+    const box = $('#tLaps'); if (!box) return;
+    const st = this.state, L = (st.mode === 'stopwatch' && isActive(st) && st.laps) || [];
+    box.hidden = !L.length;
+    const sig = (L.length ? st.runId : '') + '|' + JSON.stringify(L) + '|' + (st.lapName || '');
+    if (sig === this.lapSig) return;
+    if (box.contains(document.activeElement)) return; // 名前を打っているあいだは作り直さない（打ち終わったら作り直す）
+    this.lapSig = sig;
+    if (!L.length) { box.innerHTML = ''; return; }
+    fillLapList();
+    const row = (i, name, lt, tt, now) => `<div class="lap-row${now ? ' now' : ''}"><span class="no">${i + 1}</span><input data-i="${i}" value="${esc(name || '')}" placeholder="ラップ${i + 1}の名前" list="tLapList" enterkeyhint="done"><span class="lt"${now ? ' id="tLapNow"' : ''}>${lt}</span><span class="tt">${tt}</span></div>`;
+    let h = row(L.length, st.lapName, fmtClock(this.elapsed() - L[L.length - 1].at), '', true);
+    for (let i = L.length - 1; i >= 0; i--) h += row(i, L[i].name, fmtClock(L[i].at - (i ? L[i - 1].at : 0)), fmtClock(L[i].at), false);
+    box.innerHTML = h;
+    $$('input', box).forEach(inp => {
+      inp.onchange = () => this.lapRename(Number(inp.dataset.i), inp.value);
+      inp.onkeydown = e => { if (e.key === 'Enter') inp.blur(); };
+      inp.onblur = () => setTimeout(() => this.renderLaps(), 0);
+    });
+  },
   pause() { const now = nowServer(); return this.apply(st => st.status !== 'running' ? null : Object.assign(st, { status: 'paused', elapsed: now - st.anchor })); },
   resume() { const now = nowServer(); return this.apply(st => st.status !== 'paused' ? null : Object.assign(st, { status: 'running', anchor: now - (st.elapsed || 0), segStart: st.segStart || now })); },
   // やめる：ここまでの集中を記録に入れる（1分未満は入れない）
@@ -277,6 +320,7 @@ const Timer = {
     $('#tReset').onclick = () => { if (confirm('記録に入れずにやめますか？')) this.stop(false); };
     $('#tSkip').onclick = () => this.skipPhase();
     $('#tPark').onclick = () => this.park();
+    $('#tLap').onclick = () => this.lap();
     // ★【1.7.0】丸（時計）をタップ：はじめる・一時停止・つづける・OK
     $('#tRing').onclick = () => this.toggle();
     $('#tAnalog').onclick = () => this.toggle();
@@ -330,6 +374,7 @@ const Timer = {
     show('#tPause', st.status === 'running' && !anki);
     show('#tResume', st.status === 'paused' && !anki);
     show('#tStop', (st.status === 'running' || st.status === 'paused') && !anki);
+    show('#tLap', st.mode === 'stopwatch' && isActive(st));
     show('#tReset', st.status === 'running' || st.status === 'paused');
     show('#tSkip', st.mode === 'pomodoro' && (st.status === 'running' || st.status === 'paused') && !anki);
     show('#tAnki', anki);
@@ -341,7 +386,7 @@ const Timer = {
     $('#tPomoInfo').textContent = st.mode === 'pomodoro' && st.status !== 'idle'
       ? `${st.phase === 'work' ? '🍅 集中' : st.phase === 'anki' ? '🧠 すするanki' : st.phase === 'long' ? '☕ 長い休けい' : '☕ 休けい'} · ${Math.ceil(st.round / (p.rounds || 4))}セット目・${(st.round - 1) % (p.rounds || 4) + 1}/${p.rounds}周`
       : `🍅 集中 ${p.work}分 → 休けい ${p.short}分 を ${p.rounds}周で1セット → ${p.anki !== false ? 'すするankiの週間プラン → ' : ''}長い休けい ${p.long}分`;
-    this.renderClock(); this.renderLiveBadge(); this.renderParked();
+    this.renderClock(); this.renderLiveBadge(); this.renderParked(); this.renderLaps();
   },
   renderClock() {
     const st = this.state, c = $('#tClock'); if (!c) return;
@@ -358,6 +403,8 @@ const Timer = {
       $('#tExamInfo').textContent = `本番 ${hm(base)}〜${hm(endT)}（${Math.round(dur / 60000)}分）` + (Store.settings.examLeft !== false && !idle ? `・残り ${fmtClock(ms, ms >= 3600000)}` : '') + (st.status === 'paused' ? '・⏸ 一時停止中' : '');
     }
     c.textContent = fmtClock(ms, ms >= 3600000);
+    const ln = $('#tLapNow'), L = st.laps || [];
+    if (ln && L.length) ln.textContent = fmtClock(this.elapsed() - L[L.length - 1].at);
     c.className = 'clock ' + st.status + (st.phase !== 'work' ? ' rest' : '');
     const ring = $('#tRing');
     if (ring) { const r = counting && st.duration ? 1 - this.remaining() / st.duration : st.status === 'idle' ? 0 : (this.elapsed() % 60000) / 60000; ring.style.setProperty('--p', (r * 100).toFixed(2)); }
@@ -368,8 +415,31 @@ const Timer = {
 function sessionOf(st, el, now) {
   const kind = st.mode;
   const tag = kind === 'pomodoro' ? `🍅 ${st.round}回目` : kind === 'exam' ? `📝 本番 ${(st.exam && st.exam.start) || ''}〜・${Math.round((st.duration || 0) / 60000)}分` : '';
-  return { id: `t_${st.runId}_${st.round || 1}`, start: st.segStart || (now - el), end: now, ms: Math.round(el), kind, subject: st.subject || '', tag, note: st.memo || '' };
+  const rec = { id: `t_${st.runId}_${st.round || 1}`, start: st.segStart || (now - el), end: now, ms: Math.round(el), kind, subject: st.subject || '', tag, note: st.memo || '' };
+  const laps = lapsOf(st, el); if (laps) rec.laps = laps;
+  return rec;
 }
+// 🏁 記録に入れるラップ：押したところで区切った長さ。最後（押してから終わりまで）も1つのラップ。ラップを押していなければ null
+function lapsOf(st, el) {
+  const L = (st.laps || []).filter(l => l.at < el); if (!L.length) return null;
+  let prev = 0; const out = L.map(l => { const r = { ms: Math.round(l.at - prev), name: l.name || '' }; prev = l.at; return r; });
+  out.push({ ms: Math.round(el - prev), name: (st.lapName || '').trim() });
+  return out;
+}
+// ラップの名前の候補（これまでの記録から）
+function fillLapList() {
+  const dl = $('#tLapList'); if (!dl) return;
+  const out = []; Store.list().forEach(x => (x.laps || []).forEach(l => { if (l.name && !out.includes(l.name) && out.length < 12) out.push(l.name); }));
+  dl.innerHTML = out.map(n => `<option value="${esc(n)}">`).join('');
+}
+// 記録の画面で、ラップの名前を直す欄
+function lapEditHTML(laps) {
+  if (!laps || !laps.length) return '';
+  let tot = 0;
+  return `<div class="dlg-laps"><p class="small muted">🏁 ラップ（なんのラップか書けます）</p>` + laps.map((l, i) => { tot += l.ms || 0;
+    return `<div class="lap-row"><span class="no">${i + 1}</span><input data-lap="${i}" value="${esc(l.name || '')}" placeholder="ラップ${i + 1}" list="tLapList"><span class="lt">${fmtClock(l.ms, l.ms >= 3600000)}</span><span class="tt">${fmtClock(tot, tot >= 3600000)}</span></div>`; }).join('') + '</div>';
+}
+function lapEditRead(laps) { return laps && laps.length ? laps.map((l, i) => { const inp = $(`#dialog [data-lap="${i}"]`); return Object.assign({}, l, { name: inp ? inp.value.trim() : (l.name || '') }); }) : undefined; }
 
 // 📝 過去問のアナログ時計：t は「本番の時刻」（その日の0時からのミリ秒）。face：arabic（1〜12）・roman（I〜XII）・none（数字なし）。分の目盛りはいつも出す
 const ROMAN = ['XII', 'I', 'II', 'III', 'IIII', 'V', 'VI', 'VII', 'VIII', 'IX', 'X', 'XI'];
@@ -430,13 +500,16 @@ function askWhatDid(rec) {
     <p class="muted small">${esc(rec.subject || '学習')} ${fmtDur(rec.ms)}${rec.tag ? '・' + esc(rec.tag) : ''}</p>
     <label>何をしましたか？<textarea id="wdText" rows="3" placeholder="例：英単語 p.30〜45、過去問の大問2">${esc(rec.note || '')}</textarea></label>
     ${chips.length ? `<div class="chips">${chips.map(n => `<button class="chip" data-n="${esc(n)}">${esc(n)}</button>`).join('')}</div>` : ''}
+    ${lapEditHTML(rec.laps)}
     <div class="btns"><button id="wdLater">あとで</button><button class="primary" id="wdSave">保存</button></div></div>`;
-  w.hidden = false;
+  w.hidden = false; if (rec.laps) fillLapList();
   $$('#dialog [data-n]').forEach(b => b.onclick = () => { $('#wdText').value = b.dataset.n; });
   $('#wdLater').onclick = () => { w.hidden = true; };
   $('#wdSave').onclick = () => {
     const cur = Store.sessions[rec.id] || rec;
-    Store.upsert(Object.assign({}, cur, { note: $('#wdText').value.trim() }));
+    const upd = { note: $('#wdText').value.trim() }, laps = lapEditRead(cur.laps);
+    if (laps) upd.laps = laps;
+    Store.upsert(Object.assign({}, cur, upd));
     w.hidden = true; toast('📒 保存しました');
   };
 }
