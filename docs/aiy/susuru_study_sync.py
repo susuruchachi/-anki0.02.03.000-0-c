@@ -40,7 +40,7 @@ EXAM_FACES = ("arabic", "roman", "none")       # 過去問の文字盤の数字�
 def idle(**kw) -> dict:
     d = {"v": 1, "runId": "", "mode": "stopwatch", "status": "idle", "subject": "", "memo": "",
          "anchor": 0, "elapsed": 0, "duration": 0, "phase": "work", "round": 1, "pomo": None, "exam": None,
-         "segStart": 0, "rev": 0, "by": ""}
+         "laps": [], "lapName": "", "segStart": 0, "rev": 0, "by": ""}
     d.update(kw)
     return d
 
@@ -82,8 +82,25 @@ def session_of(st: dict, el: int, now: int) -> dict:
         tag = f"📝 本番 {(st.get('exam') or {}).get('start', '')}〜・{round((st.get('duration') or 0) / MIN)}分"
     else:
         tag = ""
-    return {"id": f"t_{st['runId']}_{rnd}", "start": st.get("segStart") or (now - el), "end": now, "ms": round(el),
-            "kind": kind, "subject": st.get("subject") or "", "tag": tag, "note": st.get("memo") or ""}
+    rec = {"id": f"t_{st['runId']}_{rnd}", "start": st.get("segStart") or (now - el), "end": now, "ms": round(el),
+           "kind": kind, "subject": st.get("subject") or "", "tag": tag, "note": st.get("memo") or ""}
+    laps = laps_of(st, el)
+    if laps:
+        rec["laps"] = laps
+    return rec
+
+
+def laps_of(st: dict, el: int) -> list | None:
+    """🏁 記録に入れるラップ（ウェブの lapsOf と同じ）。最後に押してから終わりまでも1つ。ラップを押していなければ None"""
+    marks = [l for l in (st.get("laps") or []) if l.get("at", 0) < el]
+    if not marks:
+        return None
+    out, prev = [], 0
+    for l in marks:
+        out.append({"ms": round(l["at"] - prev), "name": l.get("name") or ""})
+        prev = l["at"]
+    out.append({"ms": round(el - prev), "name": (st.get("lapName") or "").strip()})
+    return out
 
 
 def exam_clock(st: dict, now: int) -> tuple[int, int]:
@@ -137,6 +154,31 @@ def t_memo(st, now, memo):
     if st.get("status") == "idle" or st.get("memo") == memo:
         return None, None
     return {**st, "memo": memo}, None
+
+
+def t_lap(st, now):
+    """🏁 ラップ（ストップウォッチだけ）：ここまでを1つのラップにする"""
+    if st.get("mode") != "stopwatch" or not is_active(st):
+        return None, None
+    el = round(elapsed(st, now))
+    laps = list(st.get("laps") or [])
+    if el <= (laps[-1]["at"] if laps else 0):
+        return None, None
+    return {**st, "laps": laps + [{"at": el, "name": (st.get("lapName") or "").strip()}], "lapName": ""}, None
+
+
+def t_lap_name(st, now, i, name):
+    """ラップの名前を直す。i == len(laps) なら、いま計っているラップ（lapName）"""
+    name = (name or "").strip()
+    if not is_active(st):
+        return None, None
+    laps = [dict(l) for l in (st.get("laps") or [])]
+    if i >= len(laps):
+        return (None, None) if (st.get("lapName") or "") == name else ({**st, "lapName": name}, None)
+    if (laps[i].get("name") or "") == name:
+        return None, None
+    laps[i]["name"] = name
+    return {**st, "laps": laps}, None
 
 
 def t_stop(st, now, save=True):
@@ -382,6 +424,8 @@ class StudySync:
     def ok(self):             return self.apply(t_ok)
     def skip(self):           return self.apply(lambda st, now: t_finish(st, now, skip=True))
     def set_memo(self, memo): return self.apply(lambda st, now: t_memo(st, now, memo))
+    def lap(self):            return self.apply(t_lap)
+    def lap_name(self, i, name): return self.apply(lambda st, now: t_lap_name(st, now, i, name))
 
     def tick(self):
         """1秒ごとに呼ぶ。時間になっていたら finish を投げる（ほかの端末と同時でも1台だけ通る）"""

@@ -9,7 +9,7 @@
 | [`susuru_study_sync.py`](susuru_study_sync.py) | Python の見本。状態の変え方（Firebase なし）＋ Firestore でのつなぎ（Google ログインのクライアントを渡す）＋読み上げる言葉 |
 | [`../firestore.rules`](../firestore.rules) | Firestore のルール（`susuru_study` は本人だけ。Google ログインならそのまま通る） |
 
-2026-12-12 時点：すする学習 1.7.0、すするanki 0.04.88。1.7.0 で 📝 過去問モードと 📂 途中のセッションが増えた（設計書のはじめの「1.7.0 で増えたもの」）。ウェブの実装は `study/js/timer.js`・`study/js/core.js`。
+2026-12-20 時点：すする学習 1.8.0（🏁 ストップウォッチのラップ `laps`・`lapName`・操作 `lap`）。1.7.0 で 📝 過去問モードと 📂 途中のセッションが増えた（設計書のはじめの「1.7.0 で増えたもの」）。ウェブの実装は `study/js/timer.js`・`study/js/core.js`。
 
 ---
 

@@ -41,7 +41,7 @@ const Records = {
       if (d !== last) { last = d; const dt = new Date(s.start); html += `<h4 class="day">${dt.getMonth() + 1}月${dt.getDate()}日（${'日月火水木金土'[dt.getDay()]}）</h4>`; }
       const t = new Date(s.start);
       html += `<div class="row rec" data-id="${s.id}"><div class="time">${pad(t.getHours())}:${pad(t.getMinutes())}</div>
-        <div class="grow"><div class="name">${esc(s.subject || 'そのほか')} <span class="dur">${fmtDur(s.ms)}</span></div><div class="sub">${KIND_LABEL[s.kind] || ''}${s.tag ? ' · ' + esc(s.tag) : ''}</div>${s.note ? `<div class="did">✏️ ${esc(s.note)}</div>` : ''}</div><button class="more">⋯</button></div>`;
+        <div class="grow"><div class="name">${esc(s.subject || 'そのほか')} <span class="dur">${fmtDur(s.ms)}</span></div><div class="sub">${KIND_LABEL[s.kind] || ''}${s.tag ? ' · ' + esc(s.tag) : ''}</div>${s.note ? `<div class="did">✏️ ${esc(s.note)}</div>` : ''}${lapsLine(s.laps)}</div><button class="more">⋯</button></div>`;
     });
     box.innerHTML = html;
     $$('.row.rec', box).forEach(r => { $('.more', r).onclick = () => this.edit(Store.sessions[r.dataset.id]); });
@@ -92,14 +92,17 @@ const Records = {
       <label>はじめた時刻<input type="datetime-local" id="eStart" value="${local}"></label>
       <label>時間（分）<input type="number" id="eMin" min="1" value="${Math.round(s.ms / 60000)}"></label>
       <label>何をした<textarea id="eNote" rows="2" placeholder="例：単語帳 p.30〜45">${esc(s.note || '')}</textarea></label>
+      ${lapEditHTML(s.laps)}
       <div class="btns">${isNew ? '' : '<button class="danger" id="eDel">🗑️ 消す</button>'}<button id="eCancel">やめる</button><button class="primary" id="eSave">保存</button></div></div>`;
-    w.hidden = false;
+    w.hidden = false; if (s.laps) fillLapList();
     $('#eCancel').onclick = () => { w.hidden = true; };
     if (!isNew) $('#eDel').onclick = () => { if (confirm('この記録を消しますか？')) { Store.remove(s.id); w.hidden = true; } };
     $('#eSave').onclick = () => {
       const start = new Date($('#eStart').value).getTime(), ms = Math.max(1, Number($('#eMin').value) || 0) * 60000;
       if (!start) return toast('時刻を入れてください');
-      Store.upsert(Object.assign({}, s, { start, ms, end: start + ms, subject: $('#eSub').value, note: $('#eNote').value.trim() }));
+      const upd = { start, ms, end: start + ms, subject: $('#eSub').value, note: $('#eNote').value.trim() }, laps = lapEditRead(s.laps);
+      if (laps) upd.laps = laps;
+      Store.upsert(Object.assign({}, s, upd));
       w.hidden = true; toast('📒 保存しました');
     };
   },
@@ -122,7 +125,8 @@ const Records = {
   },
   exportCsv() {
     const q = v => `"${String(v == null ? '' : v).replace(/"/g, '""')}"`;
-    const rows = [['日付', 'はじめ', '分', '科目', '種類', '何をした', 'id']].concat(Store.list().reverse().map(s => { const d = new Date(s.start); return [dayStr(s.start), `${pad(d.getHours())}:${pad(d.getMinutes())}`, Math.round(s.ms / 60000), s.subject, KIND_LABEL[s.kind] || s.kind, s.note || '', s.id]; }));
+    const lapsText = L => (L || []).map((l, i) => `${l.name || 'ラップ' + (i + 1)} ${fmtClock(l.ms, l.ms >= 3600000)}`).join(' / ');
+    const rows = [['日付', 'はじめ', '分', '科目', '種類', '何をした', 'id', 'ラップ']].concat(Store.list().reverse().map(s => { const d = new Date(s.start); return [dayStr(s.start), `${pad(d.getHours())}:${pad(d.getMinutes())}`, Math.round(s.ms / 60000), s.subject, KIND_LABEL[s.kind] || s.kind, s.note || '', s.id, lapsText(s.laps)]; }));
     this.download(`susuru-study-${dayStr()}.csv`, '﻿' + rows.map(r => r.map(q).join(',')).join('\r\n'), 'text/csv');
   },
   async importFile(f) {
@@ -150,6 +154,12 @@ const Records = {
     toast(`📥 ${n}件 取り込みました（同じ記録は新しいほうを残します）`, 3500);
   },
 };
+
+// 一覧に出す、ラップの1行
+function lapsLine(laps) {
+  if (!laps || !laps.length) return '';
+  return `<div class="laps-sum">🏁 ${laps.map((l, i) => `${esc(l.name || 'ラップ' + (i + 1))} ${fmtClock(l.ms, l.ms >= 3600000)}`).join(' · ')}</div>`;
+}
 
 function parseCsvLine(line) {
   const out = []; let cur = '', q = false;
